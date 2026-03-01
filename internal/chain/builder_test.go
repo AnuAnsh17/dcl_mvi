@@ -1,0 +1,249 @@
+package chain
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"testing"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/AnuAnsh17/dcl/internal/hasher"
+	"github.com/AnuAnsh17/dcl/internal/merkle"
+
+	dclv1 "github.com/AnuAnsh17/dcl/proto/dcl/v1"
+)
+
+// ---------------------------------------------------------------------------
+// In-memory mock: implements ONLY storage.EvidenceStore
+// ---------------------------------------------------------------------------
+
+type mockEvidenceStore struct {
+	records map[string]*dclv1.EvidenceRecord
+	chains  map[string][]*dclv1.EvidenceRecord
+}
+
+func newMockEvidenceStore() *mockEvidenceStore {
+	return &mockEvidenceStore{
+		records: make(map[string]*dclv1.EvidenceRecord),
+		chains:  make(map[string][]*dclv1.EvidenceRecord),
+	}
+}
+
+func (m *mockEvidenceStore) InsertEvidence(_ context.Context, evidence *dclv1.EvidenceRecord) error {
+	m.records[evidence.EventId] = evidence
+	m.chains[evidence.ChainId] = append(m.chains[evidence.ChainId], evidence)
+	return nil
+}
+
+func (m *mockEvidenceStore) GetEvidence(_ context.Context, eventID string) (*dclv1.EvidenceRecord, error) {
+	r, ok := m.records[eventID]
+	if !ok {
+		return nil, nil
+	}
+	return r, nil
+}
+
+// GetChainTip returns the latest evidence record in the chain and its position.
+// Returns nil, -1, nil if the chain is empty.
+func (m *mockEvidenceStore) GetChainTip(_ context.Context, chainID string) (*dclv1.EvidenceRecord, int64, error) {
+	chain, ok := m.chains[chainID]
+	if !ok || len(chain) == 0 {
+		return nil, -1, nil
+	}
+	tip := chain[len(chain)-1]
+	return tip, tip.ChainPosition, nil
+}
+
+// ---------------------------------------------------------------------------
+// Helper: build a minimal test event.
+// ---------------------------------------------------------------------------
+
+func makeTestEvent(id string) *dclv1.Event {
+	return &dclv1.Event{
+		EventId:       id,
+		EventType:     "DATA_ACCESS",
+		Action:        "READ",
+		ActorId:       "employee:EMP-1",
+		ActorRole:     "analyst",
+		SubjectId:     "user:USR-1",
+		ResourceId:    "resource:RES-1",
+		DataCategory:  "FINANCIAL",
+		EventTime:     timestamppb.Now(),
+		AccessPurpose: "DATA_PROCESSING",
+		ConsentId:     "CNS-1",
+		SourceSystem:  "test",
+		DenialReason:  "",
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+func TestChainBuilder(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("genesis event", func(t *testing.T) {
+		mock := newMockEvidenceStore()
+		builder := NewChainBuilder(hasher.NewHasher(), mock, "test-chain")
+
+		event := makeTestEvent("EVT-GENESIS")
+		rec, err := builder.AppendEvent(ctx, event)
+		if err != nil {
+			t.Fatalf("AppendEvent failed: %v", err)
+		}
+
+		if rec.ChainPosition != 0 {
+			t.Fatalf("ChainPosition = %d, want 0", rec.ChainPosition)
+		}
+
+		zeroHash := make([]byte, 32)
+		if !bytes.Equal(rec.PreviousHash, zeroHash) {
+			t.Fatalf("PreviousHash is not 32 zero bytes for genesis event")
+		}
+
+		if len(rec.EventHash) != 32 {
+			t.Fatalf("EventHash length = %d, want 32", len(rec.EventHash))
+		}
+
+		if rec.ChainId != "test-chain" {
+			t.Fatalf("ChainId = %q, want %q", rec.ChainId, "test-chain")
+		}
+	})
+
+	t.Run("chain continuation", func(t *testing.T) {
+		mock := newMockEvidenceStore()
+		builder := NewChainBuilder(hasher.NewHasher(), mock, "test-chain")
+
+		e1 := makeTestEvent("EVT-001")
+		rec1, err := builder.AppendEvent(ctx, e1)
+		if err != nil {
+			t.Fatalf("AppendEvent #1 failed: %v", err)
+		}
+
+		e2 := makeTestEvent("EVT-002")
+		rec2, err := builder.AppendEvent(ctx, e2)
+		if err != nil {
+			t.Fatalf("AppendEvent #2 failed: %v", err)
+		}
+
+		if rec2.ChainPosition != 1 {
+			t.Fatalf("ChainPosition = %d, want 1", rec2.ChainPosition)
+		}
+
+		if !bytes.Equal(rec2.PreviousHash, rec1.EventHash) {
+			t.Fatal("PreviousHash of event #2 does not equal EventHash of event #1")
+		}
+
+		if bytes.Equal(rec1.EventHash, rec2.EventHash) {
+			t.Fatal("EventHash of event #1 and #2 are identical — hashes should differ")
+		}
+	})
+
+	t.Run("determinism", func(t *testing.T) {
+		// Two independent builders, same event, must produce identical hashes.
+		event := makeTestEvent("EVT-DET")
+
+		mock1 := newMockEvidenceStore()
+		builder1 := NewChainBuilder(hasher.NewHasher(), mock1, "det-chain")
+		rec1, err := builder1.AppendEvent(ctx, event)
+		if err != nil {
+			t.Fatalf("builder1 failed: %v", err)
+		}
+
+		mock2 := newMockEvidenceStore()
+		builder2 := NewChainBuilder(hasher.NewHasher(), mock2, "det-chain")
+		rec2, err := builder2.AppendEvent(ctx, event)
+		if err != nil {
+			t.Fatalf("builder2 failed: %v", err)
+		}
+
+		if !bytes.Equal(rec1.EventHash, rec2.EventHash) {
+			t.Fatal("determinism violated: identical inputs produced different hashes")
+		}
+	})
+
+	t.Run("finalize batch basic", func(t *testing.T) {
+		mock := newMockEvidenceStore()
+		builder := NewChainBuilder(hasher.NewHasher(), mock, "batch-chain")
+
+		var records []*dclv1.EvidenceRecord
+		for i := 0; i < 4; i++ {
+			e := makeTestEvent(fmt.Sprintf("EVT-BATCH-%d", i))
+			rec, err := builder.AppendEvent(ctx, e)
+			if err != nil {
+				t.Fatalf("AppendEvent #%d failed: %v", i, err)
+			}
+			records = append(records, rec)
+		}
+
+		tree, err := builder.FinalizeBatch(records)
+		if err != nil {
+			t.Fatalf("FinalizeBatch failed: %v", err)
+		}
+
+		root := tree.Root()
+		for i, rec := range records {
+			if !bytes.Equal(rec.MerkleRoot, root) {
+				t.Fatalf("record %d MerkleRoot does not match tree root", i)
+			}
+			if len(rec.MerkleInclusionProof) == 0 {
+				t.Fatalf("record %d has empty MerkleInclusionProof", i)
+			}
+		}
+	})
+
+	t.Run("merkle proof verification", func(t *testing.T) {
+		mock := newMockEvidenceStore()
+		builder := NewChainBuilder(hasher.NewHasher(), mock, "proof-chain")
+
+		var records []*dclv1.EvidenceRecord
+		for i := 0; i < 4; i++ {
+			e := makeTestEvent(fmt.Sprintf("EVT-PROOF-%d", i))
+			rec, err := builder.AppendEvent(ctx, e)
+			if err != nil {
+				t.Fatalf("AppendEvent #%d failed: %v", i, err)
+			}
+			records = append(records, rec)
+		}
+
+		_, err := builder.FinalizeBatch(records)
+		if err != nil {
+			t.Fatalf("FinalizeBatch failed: %v", err)
+		}
+
+		for i, rec := range records {
+			if !merkle.VerifyProof(rec.EventHash, rec.MerkleInclusionProof, rec.MerkleRoot, i) {
+				t.Fatalf("Merkle proof verification failed for record %d", i)
+			}
+		}
+	})
+
+	t.Run("chain linkage verification", func(t *testing.T) {
+		// This test proves the canonical chain hash formula
+		// is implemented end-to-end without secondary hashing.
+		mock := newMockEvidenceStore()
+		builder := NewChainBuilder(hasher.NewHasher(), mock, "link-chain")
+		h := hasher.NewHasher()
+
+		event := makeTestEvent("EVT-LINK")
+		rec, err := builder.AppendEvent(ctx, event)
+		if err != nil {
+			t.Fatalf("AppendEvent failed: %v", err)
+		}
+
+		// Manually compute expected hash:
+		// SHA256( serialize(event) ∥ []byte{} ∥ previousHash )
+		// For genesis: previousHash = 32 zero bytes.
+		previousHash := make([]byte, 32)
+		expectedHash, err := h.HashEvent(event, []byte{}, previousHash)
+		if err != nil {
+			t.Fatalf("manual HashEvent failed: %v", err)
+		}
+
+		if !bytes.Equal(rec.EventHash, expectedHash) {
+			t.Fatal("chain builder EventHash does not match manually computed hash — secondary hashing detected")
+		}
+	})
+}
