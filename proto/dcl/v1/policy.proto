@@ -1,0 +1,75 @@
+syntax = "proto3";
+package dcl.v1;
+
+option go_package = "github.com/AnuAnsh17/dcl/proto/dcl/v1;dclv1";
+
+import "google/protobuf/timestamp.proto";
+
+// PolicySnapshot is a frozen-in-time capture of the policy rules that governed
+// an access decision. Snapshots are passed as parameters to the policy engine —
+// the engine NEVER reads from the filesystem (Critical Constraint 4).
+message PolicySnapshot {
+  // Versioned identifier for this policy snapshot. Format: "DPDP-v" + semver.
+  // Serves Invariant 3 (Deterministic Replayability): the replay engine must use
+  // the exact policy version that was active at event time.
+  string policy_version = 1;
+
+  // SHA-256 hash of the entire snapshot. Proves the policy was not modified after
+  // capture.
+  // Serves Invariant 1 (Immutability): any change to the policy snapshot is
+  // detectable by recomputing this hash.
+  bytes policy_hash = 2;
+
+  // When this snapshot was captured from the live policy system.
+  // Serves Invariant 2 (Temporal Integrity): establishes when the policy was
+  // in effect, enabling temporal correlation with events.
+  google.protobuf.Timestamp captured_at = 3;
+
+  // Which roles are authorized for which categories and actions.
+  // Serves Invariant 3 (Deterministic Replayability): the ActorAuthorization rule
+  // evaluates the event's actor_role against these entries.
+  repeated RoleAuthorization role_authorizations = 4;
+
+  // How long each data category may be retained under law.
+  // Serves Invariant 3 (Deterministic Replayability): the RetentionValidity rule
+  // evaluates the event's data_category against these entries.
+  repeated RetentionRule retention_rules = 5;
+
+  // The regulatory framework this policy implements. E.g. "DPDP_2023".
+  // Serves Invariant 4 (Legal Evidence Readiness): documents which law the policy
+  // is based on for forensic bundle attestation.
+  string regulatory_basis = 6;
+}
+
+// RoleAuthorization defines what a specific role is allowed to do.
+// Used by the ActorAuthorization rule during replay.
+message RoleAuthorization {
+  // The role being authorized. E.g. "data_analyst".
+  // Serves Invariant 3 (Deterministic Replayability): matched against the event's
+  // actor_role to verify authorization.
+  string role = 1;
+
+  // Data categories this role may access. E.g. ["FINANCIAL", "CONTACT"].
+  // Serves Invariant 3 (Deterministic Replayability): the ActorAuthorization rule
+  // checks the event's data_category against this list.
+  repeated string permitted_categories = 2;
+
+  // Actions this role may perform. E.g. ["READ"].
+  // Serves Invariant 3 (Deterministic Replayability): the ActorAuthorization rule
+  // checks the event's action against this list.
+  repeated string permitted_actions = 3;
+}
+
+// RetentionRule defines how long a data category may be lawfully retained.
+// Used by the RetentionValidity rule during replay.
+message RetentionRule {
+  // The data category this rule applies to. E.g. "FINANCIAL".
+  // Serves Invariant 3 (Deterministic Replayability): matched against the event's
+  // data_category to locate the applicable retention period.
+  string data_category = 1;
+
+  // Maximum retention period in days. E.g. 365.
+  // Serves Invariant 3 (Deterministic Replayability): the RetentionValidity rule
+  // computes whether the data has exceeded this period at event time.
+  int32 retention_days = 2;
+}

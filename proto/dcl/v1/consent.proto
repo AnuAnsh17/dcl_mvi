@@ -1,0 +1,60 @@
+syntax = "proto3";
+package dcl.v1;
+
+option go_package = "github.com/AnuAnsh17/dcl/proto/dcl/v1;dclv1";
+
+import "google/protobuf/timestamp.proto";
+
+// ConsentRecord captures the state of a data subject's consent at a point in time.
+// Policy and replay engines compute consent validity from timestamps — they MUST
+// NOT read the is_active field (Critical Constraint 3).
+message ConsentRecord {
+  // Unique consent identifier. Format: "CNS-" + sequential number.
+  // Serves Invariant 4 (Legal Evidence Readiness): uniquely identifies the consent
+  // record included in the Forensic Defense Bundle.
+  string consent_id = 1;
+
+  // The data subject who granted consent. Format: "user:USR-98231".
+  // Serves Invariant 4 (Legal Evidence Readiness): links consent to the specific
+  // individual whose data rights are being documented.
+  string subject_id = 2;
+
+  // Version of the consent agreement. Format: "v3".
+  // Serves Invariant 3 (Deterministic Replayability): the replay engine must use
+  // the exact consent version that was active at event time.
+  string consent_version = 3;
+
+  // When consent was granted. Used by ConsentValidity rule to determine if consent
+  // was active at event time.
+  // Serves Invariant 3 (Deterministic Replayability): computed against injected
+  // event time — never against wall-clock time.
+  google.protobuf.Timestamp granted_at = 4;
+
+  // When consent expires. Used by ConsentValidity rule to detect expired consent.
+  // Serves Invariant 3 (Deterministic Replayability): compared against injected
+  // event time for deterministic evaluation.
+  google.protobuf.Timestamp expires_at = 5;
+
+  // Purposes the subject consented to. E.g. ["DATA_PROCESSING", "SUPPORT"].
+  // Serves Invariant 3 (Deterministic Replayability): the PurposeLimitation rule
+  // checks the event's access_purpose against this list.
+  repeated string permitted_purposes = 6;
+
+  // Data categories the subject consented to. E.g. ["FINANCIAL", "CONTACT"].
+  // Serves Invariant 3 (Deterministic Replayability): the DataCategoryScope rule
+  // checks the event's data_category against this list.
+  repeated string permitted_categories = 7;
+
+  // FOR OPERATIONAL USE ONLY. MUST NOT be read by the policy engine or replay engine.
+  // Reading is_active breaks deterministic replay because it reflects current state,
+  // not historical state at event time. Consent validity is computed from granted_at,
+  // expires_at, and revoked_at relative to the injected event time (Critical Constraint 3).
+  // Serves no invariant in the replay/policy path.
+  bool is_active = 8;
+
+  // When consent was revoked. Zero value if not revoked. Used by ConsentValidity
+  // rule to detect revoked consent at event time.
+  // Serves Invariant 3 (Deterministic Replayability): compared against injected
+  // event time — if revoked_at is before event_time, consent is invalid.
+  google.protobuf.Timestamp revoked_at = 9;
+}

@@ -1,0 +1,77 @@
+syntax = "proto3";
+package dcl.v1;
+
+option go_package = "github.com/AnuAnsh17/dcl/proto/dcl/v1;dclv1";
+
+import "google/protobuf/timestamp.proto";
+
+// Event represents a single auditable action in a regulated system.
+// Every Event becomes an entry in the hash chain (Invariant 1: Immutability)
+// and is temporally bound before hashing (Invariant 2: Temporal Integrity).
+message Event {
+  // Unique event identifier. Format: "EVT-" + UUID v4.
+  // Serves Invariant 1 (Immutability): anchors each hash chain entry to a
+  // specific, non-reusable identifier.
+  string event_id = 1;
+
+  // Classification of the event. One of: "DATA_ACCESS", "DATA_MODIFY", "ACCESS_DENIED".
+  // Serves Invariant 4 (Legal Evidence Readiness): documents the nature of the
+  // action for forensic reconstruction.
+  string event_type = 2;
+
+  // The operation performed. One of: "READ", "WRITE", "DELETE", "DENIED".
+  // Serves Invariant 3 (Deterministic Replayability): the replay engine evaluates
+  // this field against policy to reproduce the original verdict.
+  string action = 3;
+
+  // Identity of the person or system performing the action. Format: "employee:EMP-1042".
+  // Serves Invariant 3 (Deterministic Replayability): the ActorAuthorization rule
+  // checks this against the policy snapshot's role authorizations.
+  string actor_id = 4;
+
+  // Role of the actor at event time. One of: "data_analyst", "admin", "support".
+  // Serves Invariant 3 (Deterministic Replayability): used by the ActorAuthorization
+  // rule to verify the role was permitted for the action and data category.
+  string actor_role = 5;
+
+  // The data subject whose data is being accessed. Format: "user:USR-98231".
+  // Serves Invariant 4 (Legal Evidence Readiness): identifies the individual
+  // whose rights are being exercised or affected.
+  string subject_id = 6;
+
+  // The specific resource being accessed. Format: "personal_data:financial_records".
+  // Serves Invariant 4 (Legal Evidence Readiness): pinpoints the exact data asset
+  // for forensic traceability.
+  string resource_id = 7;
+
+  // Category of data being accessed. One of: "FINANCIAL", "HEALTH", "IDENTITY", "CONTACT".
+  // Serves Invariant 3 (Deterministic Replayability): the DataCategoryScope and
+  // RetentionValidity rules evaluate this against consent and retention policy.
+  string data_category = 8;
+
+  // The exact time the event occurred, bound to an external time source before hashing.
+  // Serves Invariant 2 (Temporal Integrity): this timestamp is included in the hash
+  // input, making backdating detectable.
+  google.protobuf.Timestamp event_time = 9;
+
+  // The stated purpose for accessing the data. One of: "DATA_PROCESSING", "ANALYTICS", "SUPPORT".
+  // Serves Invariant 3 (Deterministic Replayability): the PurposeLimitation rule
+  // checks this against the consent record's permitted_purposes.
+  string access_purpose = 10;
+
+  // Reference to the consent record that was active at event time.
+  // Serves Invariant 3 (Deterministic Replayability): links the event to the
+  // specific consent state used during policy evaluation.
+  string consent_id = 11;
+
+  // The originating system that produced this event.
+  // One of: "payment-service", "crm", "analytics-pipeline".
+  // Serves Invariant 4 (Legal Evidence Readiness): establishes provenance of the
+  // event for forensic chain of custody.
+  string source_system = 12;
+
+  // Reason for denial. Populated ONLY for ACCESS_DENIED events; empty string otherwise.
+  // Serves Invariant 4 (Legal Evidence Readiness): documents why access was blocked,
+  // supporting forensic reconstruction of the decision.
+  string denial_reason = 13;
+}

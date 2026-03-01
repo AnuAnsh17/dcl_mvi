@@ -1,0 +1,65 @@
+syntax = "proto3";
+package dcl.v1;
+
+option go_package = "github.com/AnuAnsh17/dcl/proto/dcl/v1;dclv1";
+
+import "google/protobuf/timestamp.proto";
+
+// ReplayVerdict is the output of the deterministic replay engine.
+// It captures whether all 5 DPDP rules passed, failed, or lacked sufficient data,
+// along with proof that the verdict is deterministically reproducible.
+message ReplayVerdict {
+  // The overall verdict. One of: "ACCESS_LAWFUL", "ACCESS_UNLAWFUL", "INSUFFICIENT_EVIDENCE".
+  // Serves Invariant 3 (Deterministic Replayability): this is the deterministic
+  // output of replaying all 5 DPDP rules against the event, consent, and policy.
+  string verdict = 1;
+
+  // Individual results for each of the 5 DPDP rules.
+  // Serves Invariant 3 (Deterministic Replayability): documents which rules passed
+  // and which failed, enabling forensic pinpointing of compliance failures.
+  repeated RuleResult rule_results = 2;
+
+  // Number of times the replay was executed to verify determinism. E.g. 1000.
+  // Serves Invariant 3 (Deterministic Replayability): proves the verdict is
+  // stable across repeated executions with identical inputs.
+  int32 replay_count = 3;
+
+  // Whether all replay iterations produced the identical verdict.
+  // Serves Invariant 3 (Deterministic Replayability): if false, the replay engine
+  // has a non-determinism bug — this is a system failure, not an evidence failure.
+  bool all_identical = 4;
+
+  // SHA-256 hash of the verdict output. Raw bytes (32 bytes).
+  // Serves Invariant 1 (Immutability): the verdict hash is included in the
+  // Forensic Defense Bundle, proving the verdict was not altered after generation.
+  bytes verdict_hash = 5;
+
+  // Version of the replay engine that produced this verdict. E.g. "dcl-replay-v1.0.0".
+  // Serves Invariant 4 (Legal Evidence Readiness): documents which engine version
+  // was used, supporting reproducibility requirements in legal proceedings.
+  string engine_version = 6;
+
+  // The time that was injected into the replay engine for this evaluation.
+  // Serves Invariant 3 (Deterministic Replayability): the exact time used by
+  // the replay engine — never time.Now(), always injected (Critical Constraint 2).
+  google.protobuf.Timestamp injected_time = 7;
+}
+
+// RuleResult captures the outcome of a single DPDP rule evaluation.
+message RuleResult {
+  // Name of the rule. One of: "ConsentValidity", "PurposeLimitation",
+  // "ActorAuthorization", "DataCategoryScope", "RetentionValidity".
+  // Serves Invariant 3 (Deterministic Replayability): identifies which of the
+  // 5 DPDP rules this result corresponds to.
+  string rule = 1;
+
+  // Whether the rule passed (true) or failed (false).
+  // Serves Invariant 3 (Deterministic Replayability): the overall verdict is
+  // ACCESS_LAWFUL only if all 5 rules pass.
+  bool passed = 2;
+
+  // Human-readable explanation of why the rule passed or failed.
+  // Serves Invariant 4 (Legal Evidence Readiness): provides forensic context
+  // for auditors and legal reviewers examining the bundle.
+  string reason = 3;
+}

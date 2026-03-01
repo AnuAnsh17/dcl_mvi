@@ -1,0 +1,192 @@
+syntax = "proto3";
+package dcl.v1;
+
+option go_package = "github.com/AnuAnsh17/dcl/proto/dcl/v1;dclv1";
+
+import "google/protobuf/timestamp.proto";
+import "dcl/v1/event.proto";
+import "dcl/v1/consent.proto";
+import "dcl/v1/replay.proto";
+
+// ForensicDefenseBundle is the complete evidence package for a single event.
+// It contains every proof required to demonstrate that an action was compliant
+// (or non-compliant) at the exact moment it occurred.
+// This is the primary output of DCL — designed for legal admissibility under
+// BSA Section 63 (Invariant 4: Legal Evidence Readiness).
+message ForensicDefenseBundle {
+  // Metadata about the bundle itself, including the self-referencing bundle_hash.
+  // Serves Invariant 1 (Immutability): the bundle_hash proves the bundle was not
+  // tampered with after generation.
+  BundleMetadata bundle_metadata = 1;
+
+  // The full event as captured. No fields omitted.
+  // Serves Invariant 4 (Legal Evidence Readiness): the complete event is included
+  // so verifiers do not need access to the original event store.
+  Event event = 2;
+
+  // Cryptographic proof of immutability: hash chain position, Merkle proof, WORM status.
+  // Serves Invariant 1 (Immutability): enables independent verification that the
+  // event was part of a tamper-evident chain and stored immutably.
+  ImmutabilityProof immutability_proof = 3;
+
+  // Proof of temporal binding to an external time source.
+  // Serves Invariant 2 (Temporal Integrity): enables independent verification
+  // that the event timestamp was bound to Roughtime before hashing.
+  TemporalProof temporal_proof = 4;
+
+  // The policy and consent state that governed the access decision.
+  // Serves Invariant 3 (Deterministic Replayability): provides the complete
+  // inputs needed to independently replay the policy evaluation.
+  PolicyContext policy_context = 5;
+
+  // The deterministic replay verdict for this event.
+  // Serves Invariant 3 (Deterministic Replayability): proves the verdict was
+  // produced by pure functions with identical results across 1000 iterations.
+  ReplayVerdict replay_verdict = 6;
+
+  // High-level attestation of each invariant's status for this event.
+  // Serves Invariant 4 (Legal Evidence Readiness): provides a summary suitable
+  // for legal counsel and auditors.
+  Attestation attestation = 7;
+}
+
+// BundleMetadata contains version and integrity information about the bundle itself.
+message BundleMetadata {
+  // Semantic version of the bundle format. E.g. "1.0.0".
+  // Serves Invariant 4 (Legal Evidence Readiness): documents the bundle schema
+  // version for forward compatibility in legal archives.
+  string bundle_version = 1;
+
+  // When this bundle was generated.
+  // Serves Invariant 2 (Temporal Integrity): establishes when the evidence
+  // package was assembled.
+  google.protobuf.Timestamp generated_at = 2;
+
+  // SHA-256 hash of the entire bundle, hex-encoded.
+  // CRITICAL (Constraint 7): This hash is computed over the bundle with this
+  // field set to empty string, then the computed hash is inserted into this field.
+  // This solves the circular self-reference problem.
+  // Serves Invariant 1 (Immutability): proves the bundle was not modified after
+  // generation.
+  string bundle_hash = 3;
+}
+
+// ImmutabilityProof contains the cryptographic evidence that an event is part of
+// a tamper-evident hash chain and Merkle tree, anchored in WORM storage.
+// All hashes are hex-encoded strings at the bundle level for human readability
+// and JSON compatibility.
+message ImmutabilityProof {
+  // SHA-256 hash of the event, hex-encoded.
+  // Serves Invariant 1 (Immutability): the event hash in the chain formula.
+  string event_hash = 1;
+
+  // SHA-256 hash of the previous event in the chain, hex-encoded.
+  // Serves Invariant 1 (Immutability): H(eᵢ₋₁) — links to predecessor.
+  string previous_hash = 2;
+
+  // Hash chain this event belongs to. Duplicated from EvidenceRecord for
+  // verifier convenience — a verifier should not need the internal store.
+  // Serves Invariant 1 (Immutability): identifies the chain for verification.
+  string chain_id = 3;
+
+  // Position within the hash chain.
+  // Serves Invariant 1 (Immutability): establishes order for verification.
+  int64 chain_position = 4;
+
+  // Merkle tree root hash, hex-encoded.
+  // Serves Invariant 1 (Immutability): the batch anchor — any leaf change
+  // produces a different root.
+  string merkle_root = 5;
+
+  // Merkle inclusion proof — sibling hashes from leaf to root, hex-encoded.
+  // Serves Invariant 1 (Immutability): allows independent verification that
+  // this event is included in the Merkle tree.
+  repeated string merkle_inclusion_proof = 6;
+
+  // S3 URI of the WORM-locked evidence object.
+  // Serves Invariant 1 (Immutability): points to the immutable storage location.
+  string storage_location = 7;
+
+  // Human-readable form of the WORM lock expiry. E.g. "LOCKED_UNTIL_2034-01-01".
+  // Serves Invariant 1 (Immutability): documents the Object Lock duration for
+  // auditors and legal reviewers.
+  string worm_lock_status = 8;
+}
+
+// TemporalProof contains the evidence that the event's timestamp was bound to
+// an external, trusted time source before hashing.
+message TemporalProof {
+  // The Roughtime server used for temporal binding. E.g. "roughtime.cloudflare.com".
+  // Serves Invariant 2 (Temporal Integrity): identifies the authoritative time
+  // source for independent verification.
+  string roughtime_server = 1;
+
+  // The timestamp received from the Roughtime server.
+  // Serves Invariant 2 (Temporal Integrity): the externally-attested time that
+  // was included in the hash input before chain construction.
+  google.protobuf.Timestamp roughtime_timestamp = 2;
+
+  // The Roughtime server's signature over the timestamp, base64-encoded.
+  // Serves Invariant 2 (Temporal Integrity): cryptographic proof from the time
+  // server that can be independently verified.
+  string roughtime_signature = 3;
+
+  // Whether the Roughtime proof was independently verified. One of: "VALID", "FAILED".
+  // Serves Invariant 2 (Temporal Integrity): documents the verification result
+  // at bundle generation time.
+  string verification_status = 4;
+}
+
+// PolicyContext captures the policy and consent state that governed the access
+// decision, providing the complete inputs for deterministic replay.
+message PolicyContext {
+  // Policy version active at event time. E.g. "DPDP-v2.1".
+  // Serves Invariant 3 (Deterministic Replayability): identifies the exact policy
+  // snapshot used for the access decision.
+  string policy_version = 1;
+
+  // SHA-256 hash of the policy snapshot, hex-encoded.
+  // Serves Invariant 1 (Immutability): proves the policy snapshot included in the
+  // bundle matches the one used at decision time.
+  string policy_hash = 2;
+
+  // The full consent record as of event time.
+  // Serves Invariant 3 (Deterministic Replayability): provides the consent state
+  // needed to independently replay all 5 DPDP rules.
+  ConsentRecord consent_record = 3;
+
+  // Legal basis for the access decision. E.g. "DPDP_2023_Section_8_Consent".
+  // Serves Invariant 4 (Legal Evidence Readiness): cites the specific legal
+  // provision under which the decision was made.
+  string legal_basis = 4;
+}
+
+// Attestation provides a high-level summary of each invariant's verification status.
+// Designed for legal counsel and auditors who need a quick assessment.
+message Attestation {
+  // Status of Invariant 1. One of: "PROVEN", "FAILED".
+  // Serves Invariant 4 (Legal Evidence Readiness): summarizes whether the
+  // hash chain, Merkle proof, and WORM storage were all verified.
+  string immutability = 1;
+
+  // Status of Invariant 2. One of: "PROVEN", "FAILED".
+  // Serves Invariant 4 (Legal Evidence Readiness): summarizes whether temporal
+  // binding to Roughtime was verified.
+  string temporal_integrity = 2;
+
+  // Status of Invariant 3. One of: "PROVEN", "FAILED".
+  // Serves Invariant 4 (Legal Evidence Readiness): summarizes whether the replay
+  // engine produced deterministic results across all iterations.
+  string deterministic_replayability = 3;
+
+  // Overall legal evidence readiness assessment. Value: "SCOPED_AUDIT_GRADE".
+  // Serves Invariant 4 (Legal Evidence Readiness): attests that the bundle meets
+  // audit-grade evidence requirements. DCL never certifies legality or guarantees
+  // compliance — it provides evidence readiness only.
+  string legal_evidence_readiness = 4;
+
+  // Version of DCL that generated this bundle. E.g. "0.1.0".
+  // Serves Invariant 4 (Legal Evidence Readiness): documents the system version
+  // for reproducibility and forensic chain of custody.
+  string dcl_version = 5;
+}
