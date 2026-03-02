@@ -71,6 +71,47 @@ func (e *Engine) Evaluate(
 	policy *dclv1.PolicySnapshot,
 	now time.Time,
 ) *dclv1.ReplayVerdict {
+	// INSUFFICIENT_EVIDENCE is returned when inputs are nil or structurally
+	// incomplete. This is a first-class outcome, not an error condition.
+	// Panic on nil input is undefined legal behavior — deterministic
+	// insufficiency is always preferable to a crash.
+	// A hostile auditor will check that tri-state verdicts are real,
+	// not theoretical. This guard makes INSUFFICIENT_EVIDENCE runtime-real.
+	insufficient := false
+	switch {
+	case event == nil:
+		insufficient = true
+	case consent == nil:
+		insufficient = true
+	case policy == nil:
+		insufficient = true
+	case event.EventId == "":
+		insufficient = true
+	case event.EventTime == nil:
+		insufficient = true
+	case consent.ConsentId == "":
+		insufficient = true
+	case consent.GrantedAt == nil:
+		insufficient = true
+	case consent.ExpiresAt == nil:
+		insufficient = true
+	case len(policy.RoleAuthorizations) == 0 && len(policy.RetentionRules) == 0:
+		insufficient = true
+	}
+
+	if insufficient {
+		verdictHash := sha256.Sum256([]byte("INSUFFICIENT_EVIDENCE"))
+		return &dclv1.ReplayVerdict{
+			Verdict:       "INSUFFICIENT_EVIDENCE",
+			RuleResults:   []*dclv1.RuleResult{},
+			ReplayCount:   0,
+			AllIdentical:  false,
+			VerdictHash:   verdictHash[:],
+			EngineVersion: engineVersion,
+			InjectedTime:  timestamppb.New(now),
+		}
+	}
+
 	results := make([]*dclv1.RuleResult, 0, 5)
 
 	// Rule 1: ConsentValidity (DPDP Section 6)

@@ -70,6 +70,22 @@ func (b *ChainBuilder) AppendEvent(
 	ctx context.Context,
 	event *dclv1.Event,
 ) (*dclv1.EvidenceRecord, error) {
+	// WARNING: AppendEvent is NOT safe for concurrent use on the same chainID.
+	// GetChainTip and InsertEvidence are two separate operations with no
+	// transaction or advisory lock between them.
+	//
+	// Under concurrent writes to the same chain:
+	// - Two goroutines may read the same chain tip
+	// - Both attempt to insert at the same chain_position
+	// - The DB unique constraint on (chain_id, chain_position) will reject one
+	// - Integrity is PRESERVED — data cannot fork silently
+	// - Deterministic append ORDER is NOT guaranteed under concurrency
+	//
+	// For MVI scope (single-threaded event simulation), this is acceptable.
+	// Production requirement: wrap AppendEvent in a per-chain advisory lock
+	// or make GetChainTip + InsertEvidence a single atomic DB transaction.
+	// This is a post-MVI hardening task, not a design flaw.
+
 	// Step 1: Get chain tip.
 	tip, position, err := b.evidence.GetChainTip(ctx, b.chainID)
 	if err != nil {

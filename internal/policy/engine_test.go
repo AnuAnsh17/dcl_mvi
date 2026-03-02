@@ -249,4 +249,77 @@ func TestEvaluate(t *testing.T) {
 			t.Fatalf("verdict = %q, want ACCESS_LAWFUL — is_active must be ignored", verdict.Verdict)
 		}
 	})
+
+	t.Run("INSUFFICIENT_EVIDENCE — nil event", func(t *testing.T) {
+		_, consent, policy, now := makeValidInputs()
+		verdict := eng.Evaluate(nil, consent, policy, now)
+
+		if verdict.Verdict != "INSUFFICIENT_EVIDENCE" {
+			t.Fatalf("verdict = %q, want INSUFFICIENT_EVIDENCE", verdict.Verdict)
+		}
+		if len(verdict.RuleResults) != 0 {
+			t.Fatalf("rule_results count = %d, want 0", len(verdict.RuleResults))
+		}
+		if verdict.ReplayCount != 0 {
+			t.Fatalf("replay_count = %d, want 0", verdict.ReplayCount)
+		}
+		if verdict.AllIdentical {
+			t.Fatal("all_identical = true, want false")
+		}
+		if verdict.VerdictHash == nil || len(verdict.VerdictHash) != 32 {
+			t.Fatalf("verdict_hash length = %d, want 32", len(verdict.VerdictHash))
+		}
+	})
+
+	t.Run("INSUFFICIENT_EVIDENCE — nil consent", func(t *testing.T) {
+		event, _, policy, now := makeValidInputs()
+		verdict := eng.Evaluate(event, nil, policy, now)
+
+		if verdict.Verdict != "INSUFFICIENT_EVIDENCE" {
+			t.Fatalf("verdict = %q, want INSUFFICIENT_EVIDENCE", verdict.Verdict)
+		}
+	})
+
+	t.Run("INSUFFICIENT_EVIDENCE — nil policy", func(t *testing.T) {
+		event, consent, _, now := makeValidInputs()
+		verdict := eng.Evaluate(event, consent, nil, now)
+
+		if verdict.Verdict != "INSUFFICIENT_EVIDENCE" {
+			t.Fatalf("verdict = %q, want INSUFFICIENT_EVIDENCE", verdict.Verdict)
+		}
+	})
+
+	t.Run("INSUFFICIENT_EVIDENCE — empty event ID", func(t *testing.T) {
+		event, consent, policy, now := makeValidInputs()
+		event.EventId = ""
+		verdict := eng.Evaluate(event, consent, policy, now)
+
+		if verdict.Verdict != "INSUFFICIENT_EVIDENCE" {
+			t.Fatalf("verdict = %q, want INSUFFICIENT_EVIDENCE", verdict.Verdict)
+		}
+	})
+
+	t.Run("INSUFFICIENT_EVIDENCE — nil event time", func(t *testing.T) {
+		event, consent, policy, now := makeValidInputs()
+		event.EventTime = nil
+		verdict := eng.Evaluate(event, consent, policy, now)
+
+		if verdict.Verdict != "INSUFFICIENT_EVIDENCE" {
+			t.Fatalf("verdict = %q, want INSUFFICIENT_EVIDENCE", verdict.Verdict)
+		}
+	})
+
+	t.Run("never panics on adversarial input", func(t *testing.T) {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Fatalf("Evaluate panicked on nil inputs: %v", r)
+			}
+		}()
+
+		verdict := eng.Evaluate(nil, nil, nil, time.Time{})
+
+		if verdict.Verdict != "INSUFFICIENT_EVIDENCE" {
+			t.Fatalf("verdict = %q, want INSUFFICIENT_EVIDENCE", verdict.Verdict)
+		}
+	})
 }
