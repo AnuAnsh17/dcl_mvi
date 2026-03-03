@@ -1,0 +1,30 @@
+﻿=== RUN   TestTamperDetection_Scenario1_EventContentTamper
+=== RUN   TestTamperDetection_Scenario1_EventContentTamper/tampered_hash_differs_from_original
+=== RUN   TestTamperDetection_Scenario1_EventContentTamper/chain_linkage_preserved_from_original
+=== RUN   TestTamperDetection_Scenario1_EventContentTamper/chain_linkage_broken_by_tamper
+--- PASS: TestTamperDetection_Scenario1_EventContentTamper (0.00s)
+    --- PASS: TestTamperDetection_Scenario1_EventContentTamper/tampered_hash_differs_from_original (0.00s)
+    --- PASS: TestTamperDetection_Scenario1_EventContentTamper/chain_linkage_preserved_from_original (0.00s)
+    --- PASS: TestTamperDetection_Scenario1_EventContentTamper/chain_linkage_broken_by_tamper (0.00s)
+=== RUN   TestTamperDetection_Scenario2_DirectHashTamper
+=== RUN   TestTamperDetection_Scenario2_DirectHashTamper/chain_linkage_broken_by_direct_hash_tamper
+=== RUN   TestTamperDetection_Scenario2_DirectHashTamper/original_linkage_still_valid
+--- PASS: TestTamperDetection_Scenario2_DirectHashTamper (0.00s)
+    --- PASS: TestTamperDetection_Scenario2_DirectHashTamper/chain_linkage_broken_by_direct_hash_tamper (0.00s)
+    --- PASS: TestTamperDetection_Scenario2_DirectHashTamper/original_linkage_still_valid (0.00s)
+=== RUN   TestTamperDetection_Scenario3_MerkleLeafTamper
+=== RUN   TestTamperDetection_Scenario3_MerkleLeafTamper/detect_A_ΓÇö_root_mismatch
+=== RUN   TestTamperDetection_Scenario3_MerkleLeafTamper/detect_B_ΓÇö_proof_failure
+=== RUN   TestTamperDetection_Scenario3_MerkleLeafTamper/detect_C_ΓÇö_original_still_verifies
+--- PASS: TestTamperDetection_Scenario3_MerkleLeafTamper (0.00s)
+    --- PASS: TestTamperDetection_Scenario3_MerkleLeafTamper/detect_A_ΓÇö_root_mismatch (0.00s)
+    --- PASS: TestTamperDetection_Scenario3_MerkleLeafTamper/detect_B_ΓÇö_proof_failure (0.00s)
+    --- PASS: TestTamperDetection_Scenario3_MerkleLeafTamper/detect_C_ΓÇö_original_still_verifies (0.00s)
+=== RUN   TestTamperDetection_ChainVerification
+=== RUN   TestTamperDetection_ChainVerification/intact_chain_verifies_clean
+=== RUN   TestTamperDetection_ChainVerification/tampered_event_detected_at_correct_index
+--- PASS: TestTamperDetection_ChainVerification (0.00s)
+    --- PASS: TestTamperDetection_ChainVerification/intact_chain_verifies_clean (0.00s)
+    --- PASS: TestTamperDetection_ChainVerification/tampered_event_detected_at_correct_index (0.00s)
+PASS
+ok  	github.com/AnuAnsh17/dcl/internal/chain	0.519s

@@ -52,7 +52,7 @@ func (m *mockEvidenceStore) GetChainTip(_ context.Context, chainID string) (*dcl
 		return nil, -1, nil
 	}
 	tip := chain[len(chain)-1]
-	return tip, tip.ChainPosition, nil
+	return tip, int64(tip.ChainPosition), nil
 }
 
 // ---------------------------------------------------------------------------
@@ -94,7 +94,7 @@ func TestChainBuilder(t *testing.T) {
 			t.Fatalf("AppendEvent failed: %v", err)
 		}
 
-		if rec.ChainPosition != 0 {
+		if rec.ChainPosition != uint64(0) {
 			t.Fatalf("ChainPosition = %d, want 0", rec.ChainPosition)
 		}
 
@@ -128,7 +128,7 @@ func TestChainBuilder(t *testing.T) {
 			t.Fatalf("AppendEvent #2 failed: %v", err)
 		}
 
-		if rec2.ChainPosition != 1 {
+		if rec2.ChainPosition != uint64(1) {
 			t.Fatalf("ChainPosition = %d, want 1", rec2.ChainPosition)
 		}
 

@@ -103,11 +103,11 @@ func (b *ChainBuilder) AppendEvent(
 	}
 
 	// Step 3: Determine next position.
-	var nextPosition int64
+	var nextPosition uint64
 	if tip == nil {
 		nextPosition = 0
 	} else {
-		nextPosition = position + 1
+		nextPosition = uint64(position) + 1
 	}
 
 	// Step 4: Compute event hash using canonical formula.
@@ -152,9 +152,16 @@ func (b *ChainBuilder) AppendEvent(
 func (b *ChainBuilder) FinalizeBatch(
 	records []*dclv1.EvidenceRecord,
 ) (*merkle.Tree, error) {
+	if len(records) == 0 {
+		return nil, fmt.Errorf("ChainBuilder.FinalizeBatch: empty batch")
+	}
+
 	// Step 1: Collect EventHash from all records.
 	leaves := make([][]byte, len(records))
 	for i, r := range records {
+		if r == nil {
+			return nil, fmt.Errorf("ChainBuilder.FinalizeBatch: record at index %d is nil", i)
+		}
 		leaves[i] = r.EventHash
 	}
 

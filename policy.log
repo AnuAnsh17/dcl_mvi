@@ -1,0 +1,36 @@
+=== RUN   TestEvaluate
+=== RUN   TestEvaluate/all_rules_pass:_ACCESS_LAWFUL
+=== RUN   TestEvaluate/expired_consent:_ACCESS_UNLAWFUL
+=== RUN   TestEvaluate/revoked_consent:_ACCESS_UNLAWFUL
+=== RUN   TestEvaluate/purpose_not_permitted:_ACCESS_UNLAWFUL
+=== RUN   TestEvaluate/role_not_authorized:_ACCESS_UNLAWFUL
+=== RUN   TestEvaluate/action_not_permitted_for_role:_ACCESS_UNLAWFUL
+=== RUN   TestEvaluate/data_category_not_in_consent:_ACCESS_UNLAWFUL
+=== RUN   TestEvaluate/no_retention_rule_for_category:_ACCESS_UNLAWFUL
+=== RUN   TestEvaluate/determinism:_100_identical_evaluations_produce_identical_verdict_hash
+=== RUN   TestEvaluate/is_active_is_ignored:_false_is_active_with_valid_timestamps_is_ACCESS_LAWFUL
+=== RUN   TestEvaluate/INSUFFICIENT_EVIDENCE_???_nil_event
+=== RUN   TestEvaluate/INSUFFICIENT_EVIDENCE_???_nil_consent
+=== RUN   TestEvaluate/INSUFFICIENT_EVIDENCE_???_nil_policy
+=== RUN   TestEvaluate/INSUFFICIENT_EVIDENCE_???_empty_event_ID
+=== RUN   TestEvaluate/INSUFFICIENT_EVIDENCE_???_nil_event_time
+=== RUN   TestEvaluate/never_panics_on_adversarial_input
+--- PASS: TestEvaluate (0.00s)
+    --- PASS: TestEvaluate/all_rules_pass:_ACCESS_LAWFUL (0.00s)
+    --- PASS: TestEvaluate/expired_consent:_ACCESS_UNLAWFUL (0.00s)
+    --- PASS: TestEvaluate/revoked_consent:_ACCESS_UNLAWFUL (0.00s)
+    --- PASS: TestEvaluate/purpose_not_permitted:_ACCESS_UNLAWFUL (0.00s)
+    --- PASS: TestEvaluate/role_not_authorized:_ACCESS_UNLAWFUL (0.00s)
+    --- PASS: TestEvaluate/action_not_permitted_for_role:_ACCESS_UNLAWFUL (0.00s)
+    --- PASS: TestEvaluate/data_category_not_in_consent:_ACCESS_UNLAWFUL (0.00s)
+    --- PASS: TestEvaluate/no_retention_rule_for_category:_ACCESS_UNLAWFUL (0.00s)
+    --- PASS: TestEvaluate/determinism:_100_identical_evaluations_produce_identical_verdict_hash (0.00s)
+    --- PASS: TestEvaluate/is_active_is_ignored:_false_is_active_with_valid_timestamps_is_ACCESS_LAWFUL (0.00s)
+    --- PASS: TestEvaluate/INSUFFICIENT_EVIDENCE_???_nil_event (0.00s)
+    --- PASS: TestEvaluate/INSUFFICIENT_EVIDENCE_???_nil_consent (0.00s)
+    --- PASS: TestEvaluate/INSUFFICIENT_EVIDENCE_???_nil_policy (0.00s)
+    --- PASS: TestEvaluate/INSUFFICIENT_EVIDENCE_???_empty_event_ID (0.00s)
+    --- PASS: TestEvaluate/INSUFFICIENT_EVIDENCE_???_nil_event_time (0.00s)
+    --- PASS: TestEvaluate/never_panics_on_adversarial_input (0.00s)
+PASS
+ok  	github.com/AnuAnsh17/dcl/internal/policy	0.670s

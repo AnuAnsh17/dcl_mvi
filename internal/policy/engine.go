@@ -226,6 +226,9 @@ func (e *Engine) evaluatePurposeLimitation(event *dclv1.Event, consent *dclv1.Co
 func (e *Engine) evaluateActorAuthorization(event *dclv1.Event, policy *dclv1.PolicySnapshot) *dclv1.RuleResult {
 	var roleAuth *dclv1.RoleAuthorization
 	for _, ra := range policy.RoleAuthorizations {
+		if ra == nil {
+			continue
+		}
 		if ra.Role == event.ActorRole {
 			roleAuth = ra
 			break
@@ -300,6 +303,9 @@ func (e *Engine) evaluateDataCategoryScope(event *dclv1.Event, consent *dclv1.Co
 // documented basis for retaining data of this category.
 func (e *Engine) evaluateRetentionValidity(event *dclv1.Event, policy *dclv1.PolicySnapshot) *dclv1.RuleResult {
 	for _, rr := range policy.RetentionRules {
+		if rr == nil {
+			continue
+		}
 		if rr.DataCategory == event.DataCategory {
 			return &dclv1.RuleResult{
 				Rule:   "RetentionValidity",

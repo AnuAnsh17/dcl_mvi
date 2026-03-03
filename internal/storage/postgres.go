@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/lib/pq"
@@ -324,6 +325,11 @@ func (s *PostgresStore) InsertEvidence(ctx context.Context, evidence *dclv1.Evid
 	proofBytes := make([][]byte, len(evidence.MerkleInclusionProof))
 	copy(proofBytes, evidence.MerkleInclusionProof)
 
+	if evidence.ChainPosition > math.MaxInt64 {
+		return fmt.Errorf("storage: chain_position overflow: exceeds int64 range")
+	}
+	chainPos := int64(evidence.ChainPosition)
+
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO evidence_records (
 			event_id, event_hash, previous_hash, chain_id, chain_position,
@@ -333,7 +339,7 @@ func (s *PostgresStore) InsertEvidence(ctx context.Context, evidence *dclv1.Evid
 		evidence.EventHash,
 		evidence.PreviousHash,
 		evidence.ChainId,
-		evidence.ChainPosition,
+		chainPos,
 		evidence.MerkleRoot,
 		pq.Array(proofBytes),
 		evidence.StorageLocation,
@@ -355,10 +361,11 @@ func (s *PostgresStore) GetEvidence(ctx context.Context, eventID string) (*dclv1
 	e := &dclv1.EvidenceRecord{}
 	var wormLockUntil, storedAt time.Time
 	var proofBytes [][]byte
+	var dbPos int64
 
 	err := row.Scan(
 		&e.EventId, &e.EventHash, &e.PreviousHash,
-		&e.ChainId, &e.ChainPosition,
+		&e.ChainId, &dbPos,
 		&e.MerkleRoot, pq.Array(&proofBytes),
 		&e.StorageLocation, &wormLockUntil, &storedAt,
 	)
@@ -368,6 +375,11 @@ func (s *PostgresStore) GetEvidence(ctx context.Context, eventID string) (*dclv1
 	if err != nil {
 		return nil, fmt.Errorf("PostgresStore.GetEvidence: %w", err)
 	}
+
+	if dbPos < 0 {
+		return nil, fmt.Errorf("storage: negative chain_position in database")
+	}
+	e.ChainPosition = uint64(dbPos)
 
 	e.MerkleInclusionProof = proofBytes
 	e.WormLockUntil = timestamppb.New(wormLockUntil)
@@ -390,10 +402,11 @@ func (s *PostgresStore) GetChainTip(ctx context.Context, chainID string) (*dclv1
 	e := &dclv1.EvidenceRecord{}
 	var wormLockUntil, storedAt time.Time
 	var proofBytes [][]byte
+	var dbPos int64
 
 	err := row.Scan(
 		&e.EventId, &e.EventHash, &e.PreviousHash,
-		&e.ChainId, &e.ChainPosition,
+		&e.ChainId, &dbPos,
 		&e.MerkleRoot, pq.Array(&proofBytes),
 		&e.StorageLocation, &wormLockUntil, &storedAt,
 	)
@@ -404,10 +417,15 @@ func (s *PostgresStore) GetChainTip(ctx context.Context, chainID string) (*dclv1
 		return nil, 0, fmt.Errorf("PostgresStore.GetChainTip: %w", err)
 	}
 
+	if dbPos < 0 {
+		return nil, 0, fmt.Errorf("storage: negative chain_position in database")
+	}
+	e.ChainPosition = uint64(dbPos)
+
 	e.MerkleInclusionProof = proofBytes
 	e.WormLockUntil = timestamppb.New(wormLockUntil)
 	e.StoredAt = timestamppb.New(storedAt)
-	return e, e.ChainPosition, nil
+	return e, dbPos, nil
 }
 
 // ---------------------------------------------------------------------------

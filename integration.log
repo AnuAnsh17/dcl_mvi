@@ -1,0 +1,18 @@
+=== RUN   TestIntegration_EndToEnd_ImmutabilityPipeline
+=== RUN   TestIntegration_EndToEnd_ImmutabilityPipeline/50_records_created
+=== RUN   TestIntegration_EndToEnd_ImmutabilityPipeline/all_EventHash_fields_non-empty
+=== RUN   TestIntegration_EndToEnd_ImmutabilityPipeline/chain_linkage_validated
+=== RUN   TestIntegration_EndToEnd_ImmutabilityPipeline/MerkleRoot_non-empty
+=== RUN   TestIntegration_EndToEnd_ImmutabilityPipeline/MerkleRoot_identical_across_batch
+=== RUN   TestIntegration_EndToEnd_ImmutabilityPipeline/objects_exist_in_MinIO
+=== RUN   TestIntegration_EndToEnd_ImmutabilityPipeline/delete_blocked_by_Object_Lock
+--- PASS: TestIntegration_EndToEnd_ImmutabilityPipeline (2.73s)
+    --- PASS: TestIntegration_EndToEnd_ImmutabilityPipeline/50_records_created (0.00s)
+    --- PASS: TestIntegration_EndToEnd_ImmutabilityPipeline/all_EventHash_fields_non-empty (0.00s)
+    --- PASS: TestIntegration_EndToEnd_ImmutabilityPipeline/chain_linkage_validated (0.00s)
+    --- PASS: TestIntegration_EndToEnd_ImmutabilityPipeline/MerkleRoot_non-empty (0.00s)
+    --- PASS: TestIntegration_EndToEnd_ImmutabilityPipeline/MerkleRoot_identical_across_batch (0.00s)
+    --- PASS: TestIntegration_EndToEnd_ImmutabilityPipeline/objects_exist_in_MinIO (0.04s)
+    --- PASS: TestIntegration_EndToEnd_ImmutabilityPipeline/delete_blocked_by_Object_Lock (0.01s)
+PASS
+ok  	github.com/AnuAnsh17/dcl/internal/integration	3.407s

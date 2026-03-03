@@ -5,56 +5,43 @@ option go_package = "github.com/AnuAnsh17/dcl/proto/dcl/v1;dclv1";
 
 import "google/protobuf/timestamp.proto";
 
-// EvidenceRecord links an event to its cryptographic proofs and WORM storage location.
-// This is the internal storage representation — all hashes remain as raw bytes.
-// Hex/base64 encoding is applied only at bundle export time (Critical Constraint 8).
+// BREAKING CHANGE (Week 3 Day 1):
+// Week 2 canonical hash:
+//   H(e_i) = SHA256(canonical_event_bytes_i || canonical_temporal_proof_bytes_i || H(e_{i-1}))
+// Week 3 Day 1 canonical hash:
+//   H(e_i) = SHA256(canonical_event_bytes_i || canonical_temporal_proof_bytes_i || chain_position_bytes_i || H(e_{i-1}))
+// This intentionally breaks compatibility with Week 2 hashes.
+//
+// DUAL TIMESTAMP INVARIANT:
+// - event.EventTime is source-asserted occurrence time and is NOT externally verified by DCL.
+// - temporal_proof.notarization_time is externally notarized by a temporal authority.
+// These timestamps are intentionally distinct and must never be conflated.
+message TemporalProof {
+  string authority_id = 1;
+  bytes authority_public_key = 2;
+  string authority_key_fingerprint = 3;
+  string protocol_version = 4;
+  bytes proof_bytes = 5;
+  bytes nonce = 6;
+  google.protobuf.Timestamp notarization_time = 7;
+}
+
+// EvidenceRecord links an event to cryptographic proofs and WORM storage metadata.
 message EvidenceRecord {
-  // The event this evidence belongs to. Format: "EVT-" + UUID v4.
-  // Serves Invariant 1 (Immutability): ties the cryptographic proof chain to a
-  // specific event identity.
   string event_id = 1;
-
-  // SHA-256 hash of the event. Raw bytes (32 bytes).
-  // Serves Invariant 1 (Immutability): the hash of eᵢ in the chain formula
-  // H(eᵢ) = SHA256(eᵢ ∥ roughtime_proofᵢ ∥ H(eᵢ₋₁)).
   bytes event_hash = 2;
-
-  // SHA-256 hash of the previous event in the chain. Raw bytes (32 bytes).
-  // Serves Invariant 1 (Immutability): H(eᵢ₋₁) — links this event to its
-  // predecessor. Tampering with any prior event invalidates this hash.
   bytes previous_hash = 3;
-
-  // Identifier for the hash chain this event belongs to. Format: "chain-" + sequential.
-  // Serves Invariant 1 (Immutability): partitions events into verifiable chains.
   string chain_id = 4;
-
-  // Zero-based position of this event within its hash chain.
-  // Serves Invariant 1 (Immutability): establishes ordering for sequential
-  // hash chain verification.
-  int64 chain_position = 5;
-
-  // Root hash of the Merkle tree that includes this event. Raw bytes (32 bytes).
-  // Serves Invariant 1 (Immutability): the Merkle root is the batch anchor stored
-  // in WORM — any leaf change produces a different root.
+  // chain_position is uint64 and is encoded as big-endian 8-byte unsigned integer
+  // in the Week 3 canonical hash formula.
+  uint64 chain_position = 5;
   bytes merkle_root = 6;
-
-  // Merkle inclusion proof — sibling hashes from leaf to root. Each entry is raw bytes.
-  // Serves Invariant 1 (Immutability): allows independent verification that this
-  // event's hash is included in the Merkle tree without needing all leaves.
   repeated bytes merkle_inclusion_proof = 7;
-
-  // S3 URI where the evidence batch is stored. Format: "s3://dcl-evidence/batch-NNN/evt-NNNN".
-  // Serves Invariant 1 (Immutability): points to the WORM-locked object in MinIO
-  // that contains the immutable evidence.
   string storage_location = 8;
-
-  // Timestamp until which the WORM lock prevents deletion or modification.
-  // Serves Invariant 1 (Immutability): proves the evidence was protected by
-  // Object Lock (COMPLIANCE mode) in MinIO.
   google.protobuf.Timestamp worm_lock_until = 9;
-
-  // When this evidence record was stored.
-  // Serves Invariant 2 (Temporal Integrity): establishes when the evidence was
-  // committed to immutable storage relative to the event time.
   google.protobuf.Timestamp stored_at = 10;
+
+  // BREAKING CHANGE (Week 3 Day 1):
+  // temporal_proof is now part of canonical hash input.
+  TemporalProof temporal_proof = 11;
 }

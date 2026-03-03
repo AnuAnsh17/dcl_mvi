@@ -7,6 +7,7 @@ import "google/protobuf/timestamp.proto";
 import "dcl/v1/event.proto";
 import "dcl/v1/consent.proto";
 import "dcl/v1/replay.proto";
+import "dcl/v1/evidence.proto";
 
 // ForensicDefenseBundle is the complete evidence package for a single event.
 // It contains every proof required to demonstrate that an action was compliant
@@ -111,30 +112,6 @@ message ImmutabilityProof {
   // Serves Invariant 1 (Immutability): documents the Object Lock duration for
   // auditors and legal reviewers.
   string worm_lock_status = 8;
-}
-
-// TemporalProof contains the evidence that the event's timestamp was bound to
-// an external, trusted time source before hashing.
-message TemporalProof {
-  // The Roughtime server used for temporal binding. E.g. "roughtime.cloudflare.com".
-  // Serves Invariant 2 (Temporal Integrity): identifies the authoritative time
-  // source for independent verification.
-  string roughtime_server = 1;
-
-  // The timestamp received from the Roughtime server.
-  // Serves Invariant 2 (Temporal Integrity): the externally-attested time that
-  // was included in the hash input before chain construction.
-  google.protobuf.Timestamp roughtime_timestamp = 2;
-
-  // The Roughtime server's signature over the timestamp, base64-encoded.
-  // Serves Invariant 2 (Temporal Integrity): cryptographic proof from the time
-  // server that can be independently verified.
-  string roughtime_signature = 3;
-
-  // Whether the Roughtime proof was independently verified. One of: "VALID", "FAILED".
-  // Serves Invariant 2 (Temporal Integrity): documents the verification result
-  // at bundle generation time.
-  string verification_status = 4;
 }
 
 // PolicyContext captures the policy and consent state that governed the access

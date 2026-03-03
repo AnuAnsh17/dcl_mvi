@@ -42,6 +42,9 @@ func NewMinIOStore(client *minio.Client, bucketName string, retention time.Durat
 // WormLockUntil on the record.
 func (s *MinIOStore) StoreEvidence(ctx context.Context, record *dclv1.EvidenceRecord) error {
 	// Step 1: Validate the record has required fields.
+	if record == nil {
+		return fmt.Errorf("MinIOStore.StoreEvidence: record cannot be nil")
+	}
 	if record.EventId == "" || record.MerkleRoot == nil {
 		return fmt.Errorf("MinIOStore.StoreEvidence: invalid record")
 	}
