@@ -185,33 +185,52 @@ func TestIntegration_EndToEnd_ImmutabilityPipeline(t *testing.T) {
 	t.Run("delete blocked by Object Lock", func(t *testing.T) {
 		objectKey := strings.TrimPrefix(records[0].StorageLocation, "s3://dcl-evidence/")
 
-		err := minioClient.RemoveObject(ctx, "dcl-evidence", objectKey, minio.RemoveObjectOptions{})
+		info, err := minioClient.StatObject(ctx, "dcl-evidence", objectKey, minio.StatObjectOptions{})
+		if err != nil {
+			t.Fatalf("StatObject failed: %v", err)
+		}
+
+		if info.VersionID == "" {
+			t.Fatal("VersionID is empty — bucket versioning or Object Lock not active")
+		}
+
+		err = minioClient.RemoveObject(ctx, "dcl-evidence", objectKey, minio.RemoveObjectOptions{
+			VersionID: info.VersionID,
+		})
 		if err == nil {
-			t.Fatal("RemoveObject succeeded — WORM enforcement is NOT active")
+			t.Fatal("RemoveObject succeeded on version — WORM enforcement is NOT active")
 		}
 
 		// Structured error validation: inspect minio.ErrorResponse.Code.
 		errResp := minio.ToErrorResponse(err)
 		if errResp.Code != "" {
-			// MinIO returns ObjectLocked, AccessDenied, or similar for COMPLIANCE lock.
+			// MinIO returns ObjectLocked, AccessDenied, InvalidRequest or similar for COMPLIANCE lock.
 			validCodes := map[string]bool{
 				"ObjectLocked":       true,
 				"AccessDenied":       true,
 				"RetentionViolation": true,
+				"InvalidRequest":     true,
 			}
-			if !validCodes[errResp.Code] {
+			if !validCodes[errResp.Code] && !strings.Contains(errResp.Message, "WORM protected") {
 				t.Fatalf("RemoveObject returned unexpected error code %q (message: %s) — not a WORM rejection",
 					errResp.Code, errResp.Message)
 			}
 		} else {
 			// Fallback: if structured code is empty, check error string for Object Lock terminology.
 			errStr := err.Error()
-			if !strings.Contains(errStr, "lock") &&
-				!strings.Contains(errStr, "Lock") &&
-				!strings.Contains(errStr, "Access Denied") &&
-				!strings.Contains(errStr, "retention") {
+			if !strings.Contains(errStr, "ObjectLocked") &&
+				!strings.Contains(errStr, "AccessDenied") &&
+				!strings.Contains(errStr, "Retention") &&
+				!strings.Contains(errStr, "Compliance") {
 				t.Fatalf("RemoveObject failed with non-WORM error: %v", err)
 			}
+		}
+
+		_, err = minioClient.StatObject(ctx, "dcl-evidence", objectKey, minio.StatObjectOptions{
+			VersionID: info.VersionID,
+		})
+		if err != nil {
+			t.Fatalf("Object version missing after failed delete: %v", err)
 		}
 	})
 }
