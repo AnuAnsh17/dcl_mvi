@@ -3,6 +3,7 @@ package hasher
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"testing"
 	"time"
 
@@ -30,20 +31,34 @@ func makeEvent(actorID string) *dclv1.Event {
 	}
 }
 
+func makeTemporalProof(suffix string) *dclv1.TemporalProof {
+	return &dclv1.TemporalProof{
+		AuthorityId:      "roughtime-proof-" + suffix,
+		Nonce:            []byte("nonce"),
+		ProofBytes:       []byte("sig"),
+		NotarizationTime: timestamppb.New(time.Date(2025, 1, 15, 10, 30, 0, 0, time.UTC)),
+	}
+}
+
 func TestHashEvent(t *testing.T) {
 	h := NewHasher()
 
 	t.Run("deterministic: same inputs produce identical hashes", func(t *testing.T) {
 		event := makeEvent("employee:EMP-1042")
-		roughtimeProof := []byte("roughtime-proof-data-001")
+		eventBytes, err := proto.MarshalOptions{Deterministic: true}.Marshal(event)
+		if err != nil {
+			t.Fatalf("marshal failed: %v", err)
+		}
+		temporalProof := makeTemporalProof("data-001")
+		chainPos := uint64(1)
 		previousHash := sha256.Sum256([]byte("previous-event-hash"))
 
-		hash1, err := h.HashEvent(event, roughtimeProof, previousHash[:])
+		hash1, err := h.HashEvent(eventBytes, temporalProof, chainPos, previousHash[:])
 		if err != nil {
 			t.Fatalf("first hash failed: %v", err)
 		}
 
-		hash2, err := h.HashEvent(event, roughtimeProof, previousHash[:])
+		hash2, err := h.HashEvent(eventBytes, temporalProof, chainPos, previousHash[:])
 		if err != nil {
 			t.Fatalf("second hash failed: %v", err)
 		}
@@ -53,13 +68,14 @@ func TestHashEvent(t *testing.T) {
 		}
 
 		// Manually compute expected hash using the exact concatenation formula.
-		eventBytes, err := proto.MarshalOptions{Deterministic: true}.Marshal(event)
-		if err != nil {
-			t.Fatalf("manual marshal failed: %v", err)
-		}
-		input := make([]byte, 0, len(eventBytes)+len(roughtimeProof)+len(previousHash))
+		temporalBytes, _ := proto.MarshalOptions{Deterministic: true}.Marshal(temporalProof)
+		chainPosBytes := make([]byte, 8)
+		binary.BigEndian.PutUint64(chainPosBytes, chainPos)
+
+		input := make([]byte, 0, len(eventBytes)+len(temporalBytes)+len(chainPosBytes)+len(previousHash))
 		input = append(input, eventBytes...)
-		input = append(input, roughtimeProof...)
+		input = append(input, temporalBytes...)
+		input = append(input, chainPosBytes...)
 		input = append(input, previousHash[:]...)
 		expected := sha256.Sum256(input)
 
@@ -69,8 +85,8 @@ func TestHashEvent(t *testing.T) {
 	})
 
 	t.Run("genesis event with externally computed genesis hash", func(t *testing.T) {
-		event := makeEvent("employee:EMP-1042")
-		roughtimeProof := []byte("roughtime-proof-genesis")
+		eventBytes, _ := proto.MarshalOptions{Deterministic: true}.Marshal(makeEvent("employee:EMP-1042"))
+		temporalProof := makeTemporalProof("genesis")
 
 		// Compute genesis hash externally as specified:
 		// SHA256("DCL:v1:genesis:" + chain_id + ":" + RFC3339Nano(roughtime_timestamp))
@@ -78,7 +94,7 @@ func TestHashEvent(t *testing.T) {
 		genesisInput := "DCL:v1:genesis:chain-001:" + genesisTime.UTC().Format(time.RFC3339Nano)
 		genesisHash := sha256.Sum256([]byte(genesisInput))
 
-		result, err := h.HashEvent(event, roughtimeProof, genesisHash[:])
+		result, err := h.HashEvent(eventBytes, temporalProof, 0, genesisHash[:])
 		if err != nil {
 			t.Fatalf("genesis hash failed: %v", err)
 		}
@@ -92,17 +108,18 @@ func TestHashEvent(t *testing.T) {
 	})
 
 	t.Run("different event field produces different hash", func(t *testing.T) {
-		event1 := makeEvent("employee:EMP-1042")
-		event2 := makeEvent("employee:EMP-9999")
-		roughtimeProof := []byte("roughtime-proof-data-001")
+		event1Bytes, _ := proto.MarshalOptions{Deterministic: true}.Marshal(makeEvent("employee:EMP-1042"))
+		event2Bytes, _ := proto.MarshalOptions{Deterministic: true}.Marshal(makeEvent("employee:EMP-9999"))
+		temporalProof := makeTemporalProof("data-001")
+		chainPos := uint64(1)
 		previousHash := sha256.Sum256([]byte("previous-event-hash"))
 
-		hash1, err := h.HashEvent(event1, roughtimeProof, previousHash[:])
+		hash1, err := h.HashEvent(event1Bytes, temporalProof, chainPos, previousHash[:])
 		if err != nil {
 			t.Fatalf("hash1 failed: %v", err)
 		}
 
-		hash2, err := h.HashEvent(event2, roughtimeProof, previousHash[:])
+		hash2, err := h.HashEvent(event2Bytes, temporalProof, chainPos, previousHash[:])
 		if err != nil {
 			t.Fatalf("hash2 failed: %v", err)
 		}
@@ -113,15 +130,18 @@ func TestHashEvent(t *testing.T) {
 	})
 
 	t.Run("different roughtime proof produces different hash", func(t *testing.T) {
-		event := makeEvent("employee:EMP-1042")
+		eventBytes, _ := proto.MarshalOptions{Deterministic: true}.Marshal(makeEvent("employee:EMP-1042"))
+		temporalProof1 := makeTemporalProof("AAA")
+		temporalProof2 := makeTemporalProof("BBB")
+		chainPos := uint64(1)
 		previousHash := sha256.Sum256([]byte("previous-event-hash"))
 
-		hash1, err := h.HashEvent(event, []byte("roughtime-proof-AAA"), previousHash[:])
+		hash1, err := h.HashEvent(eventBytes, temporalProof1, chainPos, previousHash[:])
 		if err != nil {
 			t.Fatalf("hash1 failed: %v", err)
 		}
 
-		hash2, err := h.HashEvent(event, []byte("roughtime-proof-BBB"), previousHash[:])
+		hash2, err := h.HashEvent(eventBytes, temporalProof2, chainPos, previousHash[:])
 		if err != nil {
 			t.Fatalf("hash2 failed: %v", err)
 		}
@@ -132,18 +152,19 @@ func TestHashEvent(t *testing.T) {
 	})
 
 	t.Run("different previous hash produces different hash", func(t *testing.T) {
-		event := makeEvent("employee:EMP-1042")
-		roughtimeProof := []byte("roughtime-proof-data-001")
+		eventBytes, _ := proto.MarshalOptions{Deterministic: true}.Marshal(makeEvent("employee:EMP-1042"))
+		temporalProof := makeTemporalProof("data-001")
+		chainPos := uint64(1)
 
 		prevA := sha256.Sum256([]byte("previous-hash-A"))
 		prevB := sha256.Sum256([]byte("previous-hash-B"))
 
-		hash1, err := h.HashEvent(event, roughtimeProof, prevA[:])
+		hash1, err := h.HashEvent(eventBytes, temporalProof, chainPos, prevA[:])
 		if err != nil {
 			t.Fatalf("hash1 failed: %v", err)
 		}
 
-		hash2, err := h.HashEvent(event, roughtimeProof, prevB[:])
+		hash2, err := h.HashEvent(eventBytes, temporalProof, chainPos, prevB[:])
 		if err != nil {
 			t.Fatalf("hash2 failed: %v", err)
 		}

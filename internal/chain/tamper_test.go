@@ -5,6 +5,7 @@ import (
 	"context"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/AnuAnsh17/dcl/internal/hasher"
@@ -37,7 +38,7 @@ func TestTamperDetection_Scenario1_EventContentTamper(t *testing.T) {
 	ctx := context.Background()
 	h := hasher.NewHasher()
 	mock := newMockEvidenceStore()
-	builder := NewChainBuilder(h, mock, "tamper-s1")
+	builder := NewBuilder(h, mock, &mockTemporalClient{}, "tamper-s1")
 
 	event1 := makeDeterministicEvent("EVT-TAMPER-S1-001", "employee:EMP-1001")
 	event2 := makeDeterministicEvent("EVT-TAMPER-S1-002", "employee:EMP-1002")
@@ -62,7 +63,8 @@ func TestTamperDetection_Scenario1_EventContentTamper(t *testing.T) {
 
 	// Tamper: modify event1.ActorId
 	tamperedEvent := makeDeterministicEvent("EVT-TAMPER-S1-001", "employee:EMP-HACKED")
-	tamperedHash, err := h.HashEvent(tamperedEvent, []byte{}, record1.PreviousHash)
+	tamperedEventBytes, _ := proto.MarshalOptions{Deterministic: true}.Marshal(tamperedEvent)
+	tamperedHash, err := h.HashEvent(tamperedEventBytes, record1.TemporalProof, record1.ChainPosition, record1.PreviousHash)
 	if err != nil {
 		t.Fatalf("HashEvent for tampered event failed: %v", err)
 	}
@@ -92,7 +94,7 @@ func TestTamperDetection_Scenario1_EventContentTamper(t *testing.T) {
 func TestTamperDetection_Scenario2_DirectHashTamper(t *testing.T) {
 	ctx := context.Background()
 	mock := newMockEvidenceStore()
-	builder := NewChainBuilder(hasher.NewHasher(), mock, "tamper-s2")
+	builder := NewBuilder(hasher.NewHasher(), mock, &mockTemporalClient{}, "tamper-s2")
 
 	event1 := makeDeterministicEvent("EVT-TAMPER-S2-001", "employee:EMP-2001")
 	event2 := makeDeterministicEvent("EVT-TAMPER-S2-002", "employee:EMP-2002")
@@ -137,7 +139,7 @@ func TestTamperDetection_Scenario2_DirectHashTamper(t *testing.T) {
 func TestTamperDetection_Scenario3_MerkleLeafTamper(t *testing.T) {
 	ctx := context.Background()
 	mock := newMockEvidenceStore()
-	builder := NewChainBuilder(hasher.NewHasher(), mock, "tamper-s3")
+	builder := NewBuilder(hasher.NewHasher(), mock, &mockTemporalClient{}, "tamper-s3")
 
 	event1 := makeDeterministicEvent("EVT-TAMPER-S3-001", "employee:EMP-3001")
 	event2 := makeDeterministicEvent("EVT-TAMPER-S3-002", "employee:EMP-3002")
@@ -217,7 +219,8 @@ func TestTamperDetection_Scenario3_MerkleLeafTamper(t *testing.T) {
 func verifyChain(records []*dclv1.EvidenceRecord, h *hasher.Hasher, events []*dclv1.Event) []int {
 	var broken []int
 	for i := range records {
-		recomputed, _ := h.HashEvent(events[i], []byte{}, records[i].PreviousHash)
+		eventBytes, _ := proto.MarshalOptions{Deterministic: true}.Marshal(events[i])
+		recomputed, _ := h.HashEvent(eventBytes, records[i].TemporalProof, records[i].ChainPosition, records[i].PreviousHash)
 		if !bytes.Equal(recomputed, records[i].EventHash) {
 			broken = append(broken, i)
 		}
@@ -229,7 +232,7 @@ func TestTamperDetection_ChainVerification(t *testing.T) {
 	ctx := context.Background()
 	h := hasher.NewHasher()
 	mock := newMockEvidenceStore()
-	builder := NewChainBuilder(h, mock, "tamper-s4")
+	builder := NewBuilder(h, mock, &mockTemporalClient{}, "tamper-s4")
 
 	events := []*dclv1.Event{
 		makeDeterministicEvent("EVT-TAMPER-S4-001", "employee:EMP-4001"),

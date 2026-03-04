@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/AnuAnsh17/dcl/internal/hasher"
@@ -13,6 +14,21 @@ import (
 
 	dclv1 "github.com/AnuAnsh17/dcl/proto/dcl/v1"
 )
+
+
+// ---------------------------------------------------------------------------
+// Mock Temporal Client
+// ---------------------------------------------------------------------------
+type mockTemporalClient struct{}
+
+func (m *mockTemporalClient) FetchProof(eventBytes []byte) (*dclv1.TemporalProof, error) {
+	return &dclv1.TemporalProof{
+		AuthorityId:      "mock-provider",
+		Nonce:            []byte("mock-nonce"),
+		ProofBytes:       []byte("mock-signature"),
+		NotarizationTime: timestamppb.Now(),
+	}, nil
+}
 
 // ---------------------------------------------------------------------------
 // In-memory mock: implements ONLY storage.EvidenceStore
@@ -86,7 +102,7 @@ func TestChainBuilder(t *testing.T) {
 
 	t.Run("genesis event", func(t *testing.T) {
 		mock := newMockEvidenceStore()
-		builder := NewChainBuilder(hasher.NewHasher(), mock, "test-chain")
+		builder := NewBuilder(hasher.NewHasher(), mock, &mockTemporalClient{}, "test-chain")
 
 		event := makeTestEvent("EVT-GENESIS")
 		rec, err := builder.AppendEvent(ctx, event)
@@ -114,7 +130,7 @@ func TestChainBuilder(t *testing.T) {
 
 	t.Run("chain continuation", func(t *testing.T) {
 		mock := newMockEvidenceStore()
-		builder := NewChainBuilder(hasher.NewHasher(), mock, "test-chain")
+		builder := NewBuilder(hasher.NewHasher(), mock, &mockTemporalClient{}, "test-chain")
 
 		e1 := makeTestEvent("EVT-001")
 		rec1, err := builder.AppendEvent(ctx, e1)
@@ -146,14 +162,14 @@ func TestChainBuilder(t *testing.T) {
 		event := makeTestEvent("EVT-DET")
 
 		mock1 := newMockEvidenceStore()
-		builder1 := NewChainBuilder(hasher.NewHasher(), mock1, "det-chain")
+		builder1 := NewBuilder(hasher.NewHasher(), mock1, &mockTemporalClient{}, "det-chain")
 		rec1, err := builder1.AppendEvent(ctx, event)
 		if err != nil {
 			t.Fatalf("builder1 failed: %v", err)
 		}
 
 		mock2 := newMockEvidenceStore()
-		builder2 := NewChainBuilder(hasher.NewHasher(), mock2, "det-chain")
+		builder2 := NewBuilder(hasher.NewHasher(), mock2, &mockTemporalClient{}, "det-chain")
 		rec2, err := builder2.AppendEvent(ctx, event)
 		if err != nil {
 			t.Fatalf("builder2 failed: %v", err)
@@ -166,7 +182,7 @@ func TestChainBuilder(t *testing.T) {
 
 	t.Run("finalize batch basic", func(t *testing.T) {
 		mock := newMockEvidenceStore()
-		builder := NewChainBuilder(hasher.NewHasher(), mock, "batch-chain")
+		builder := NewBuilder(hasher.NewHasher(), mock, &mockTemporalClient{}, "batch-chain")
 
 		var records []*dclv1.EvidenceRecord
 		for i := 0; i < 4; i++ {
@@ -196,7 +212,7 @@ func TestChainBuilder(t *testing.T) {
 
 	t.Run("merkle proof verification", func(t *testing.T) {
 		mock := newMockEvidenceStore()
-		builder := NewChainBuilder(hasher.NewHasher(), mock, "proof-chain")
+		builder := NewBuilder(hasher.NewHasher(), mock, &mockTemporalClient{}, "proof-chain")
 
 		var records []*dclv1.EvidenceRecord
 		for i := 0; i < 4; i++ {
@@ -224,7 +240,7 @@ func TestChainBuilder(t *testing.T) {
 		// This test proves the canonical chain hash formula
 		// is implemented end-to-end without secondary hashing.
 		mock := newMockEvidenceStore()
-		builder := NewChainBuilder(hasher.NewHasher(), mock, "link-chain")
+		builder := NewBuilder(hasher.NewHasher(), mock, &mockTemporalClient{}, "link-chain")
 		h := hasher.NewHasher()
 
 		event := makeTestEvent("EVT-LINK")
@@ -234,10 +250,11 @@ func TestChainBuilder(t *testing.T) {
 		}
 
 		// Manually compute expected hash:
-		// SHA256( serialize(event) ∥ []byte{} ∥ previousHash )
+		// SHA256( serialize(event) ∥ temporalProof ∥ chainPosition ∥ previousHash )
 		// For genesis: previousHash = 32 zero bytes.
 		previousHash := make([]byte, 32)
-		expectedHash, err := h.HashEvent(event, []byte{}, previousHash)
+		eventBytes, _ := proto.MarshalOptions{Deterministic: true}.Marshal(event)
+		expectedHash, err := h.HashEvent(eventBytes, rec.TemporalProof, rec.ChainPosition, previousHash)
 		if err != nil {
 			t.Fatalf("manual HashEvent failed: %v", err)
 		}
