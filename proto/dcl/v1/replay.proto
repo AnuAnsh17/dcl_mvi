@@ -4,6 +4,10 @@ package dcl.v1;
 option go_package = "github.com/AnuAnsh17/dcl/proto/dcl/v1;dclv1";
 
 import "google/protobuf/timestamp.proto";
+import "dcl/v1/consent.proto";
+import "dcl/v1/event.proto";
+import "dcl/v1/evidence.proto";
+import "dcl/v1/policy.proto";
 
 // ReplayVerdict is the output of the deterministic replay engine.
 // It captures whether all 5 DPDP rules passed, failed, or lacked sufficient data,
@@ -62,4 +66,42 @@ message RuleResult {
   // Serves Invariant 4 (Legal Evidence Readiness): provides forensic context
   // for auditors and legal reviewers examining the bundle.
   string reason = 3;
+}
+
+message EvidenceBundle {
+  Event event = 1;
+  ConsentRecord consent_record = 2;
+  EvidenceRecord evidence_record = 3;
+  PolicySnapshot policy_snapshot = 4;
+  ReplayVerdict replay_verdict = 5;
+}
+
+message ReplayRequest {
+  string event_id = 1;
+
+  // ID of the event to replay
+
+  google.protobuf.Timestamp replay_time = 2;
+
+  // Injected evaluation time for replay.
+  // MUST NOT be replaced with server time.
+  // Deterministic replay depends on this value.
+}
+
+message ReplayResponse {
+  EvidenceBundle bundle = 1;
+
+  // The full forensic bundle produced by replay.
+  // Contains event, consent snapshot, evidence record,
+  // policy snapshot, and replay verdict.
+}
+
+service ReplayService {
+
+  // ReplayEvent reconstructs the policy decision for a stored event.
+  // The replay_time in the request is injected directly and must never
+  // be replaced by server time. Identical inputs must always produce
+  // identical outputs.
+
+  rpc ReplayEvent(ReplayRequest) returns (ReplayResponse);
 }
