@@ -16,7 +16,26 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 3 || os.Args[1] != "replay" {
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "Usage: dcl <command> [arguments]")
+		fmt.Fprintln(os.Stderr, "Commands: replay, verify")
+		os.Exit(1)
+	}
+
+	switch os.Args[1] {
+	case "verify":
+		runVerify(os.Args[2:])
+		return
+	case "replay":
+		// fall through to existing replay logic below
+	default:
+		fmt.Fprintf(os.Stderr, "Unknown command: %s\n", os.Args[1])
+		fmt.Fprintln(os.Stderr, "Usage: dcl <command> [arguments]")
+		fmt.Fprintln(os.Stderr, "Commands: replay, verify")
+		os.Exit(1)
+	}
+
+	if len(os.Args) < 3 {
 		fmt.Fprintln(os.Stderr, "Usage: dcl replay <event_id> --time <RFC3339 timestamp> [--addr host:port]")
 		os.Exit(1)
 	}
