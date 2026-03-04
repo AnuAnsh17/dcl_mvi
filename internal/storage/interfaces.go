@@ -66,6 +66,10 @@ type PolicyStore interface {
 
 	// GetLatestPolicy returns the most recently captured policy snapshot.
 	GetLatestPolicy(ctx context.Context) (*dclv1.PolicySnapshot, error)
+
+	// CountPolicies returns the number of policy snapshots in the database.
+	// Used to enforce single-policy constraint until policy version pinning (Week 5).
+	CountPolicies(ctx context.Context) (int, error)
 }
 
 // EvidenceStore persists and retrieves evidence records linking events

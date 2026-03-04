@@ -187,6 +187,10 @@ func (s *PostgresStore) GetConsent(ctx context.Context, consentID string) (*dclv
 // The 'at' parameter is always injected by the caller — this method
 // NEVER calls time.Now() internally.
 func (s *PostgresStore) GetActiveConsentForSubject(ctx context.Context, subjectID string, at time.Time) (*dclv1.ConsentRecord, error) {
+	// ORDER BY granted_at DESC, consent_id ASC ensures deterministic selection
+	// when multiple consents share the same granted_at timestamp.
+	// consent_id is unique — this tiebreaker eliminates Invariant 3 violations
+	// on the fallback consent fetch path.
 	row := s.db.QueryRowContext(ctx,
 		`SELECT consent_id, subject_id, consent_version, granted_at, expires_at,
 			permitted_purposes, permitted_categories, is_active, revoked_at
@@ -195,7 +199,7 @@ func (s *PostgresStore) GetActiveConsentForSubject(ctx context.Context, subjectI
 		  AND granted_at <= $2
 		  AND expires_at > $2
 		  AND (revoked_at IS NULL OR revoked_at > $2)
-		ORDER BY granted_at DESC
+		ORDER BY granted_at DESC, consent_id ASC
 		LIMIT 1`, subjectID, at)
 
 	c := &dclv1.ConsentRecord{}
@@ -330,11 +334,25 @@ func (s *PostgresStore) InsertEvidence(ctx context.Context, evidence *dclv1.Evid
 	}
 	chainPos := int64(evidence.ChainPosition)
 
+	// TemporalProof is stored as JSONB using protojson encoding.
+	// Required for: temporal monotonicity guard, HashEvent recomputation,
+	// chain verification, and standalone verifier (Week 5).
+	// Records inserted before Week 3 will have nil TemporalProof — this is expected.
+	var temporalProofJSON []byte
+	if evidence.TemporalProof != nil {
+		var err error
+		temporalProofJSON, err = protojson.Marshal(evidence.TemporalProof)
+		if err != nil {
+			return fmt.Errorf("PostgresStore.InsertEvidence: failed to marshal temporal_proof: %w", err)
+		}
+	}
+
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO evidence_records (
 			event_id, event_hash, previous_hash, chain_id, chain_position,
-			merkle_root, merkle_inclusion_proof, storage_location, worm_lock_until
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+			merkle_root, merkle_inclusion_proof, storage_location, worm_lock_until,
+			temporal_proof
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
 		evidence.EventId,
 		evidence.EventHash,
 		evidence.PreviousHash,
@@ -344,6 +362,7 @@ func (s *PostgresStore) InsertEvidence(ctx context.Context, evidence *dclv1.Evid
 		pq.Array(proofBytes),
 		evidence.StorageLocation,
 		evidence.WormLockUntil.AsTime(),
+		temporalProofJSON,
 	)
 	if err != nil {
 		return fmt.Errorf("PostgresStore.InsertEvidence: %w", err)
@@ -355,19 +374,22 @@ func (s *PostgresStore) InsertEvidence(ctx context.Context, evidence *dclv1.Evid
 func (s *PostgresStore) GetEvidence(ctx context.Context, eventID string) (*dclv1.EvidenceRecord, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT event_id, event_hash, previous_hash, chain_id, chain_position,
-			merkle_root, merkle_inclusion_proof, storage_location, worm_lock_until, stored_at
+			merkle_root, merkle_inclusion_proof, storage_location, worm_lock_until, stored_at,
+			temporal_proof
 		FROM evidence_records WHERE event_id = $1`, eventID)
 
 	e := &dclv1.EvidenceRecord{}
 	var wormLockUntil, storedAt time.Time
 	var proofBytes [][]byte
 	var dbPos int64
+	var temporalProofJSON []byte
 
 	err := row.Scan(
 		&e.EventId, &e.EventHash, &e.PreviousHash,
 		&e.ChainId, &dbPos,
 		&e.MerkleRoot, pq.Array(&proofBytes),
 		&e.StorageLocation, &wormLockUntil, &storedAt,
+		&temporalProofJSON,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -384,6 +406,18 @@ func (s *PostgresStore) GetEvidence(ctx context.Context, eventID string) (*dclv1
 	e.MerkleInclusionProof = proofBytes
 	e.WormLockUntil = timestamppb.New(wormLockUntil)
 	e.StoredAt = timestamppb.New(storedAt)
+
+	// TemporalProof is stored as JSONB using protojson encoding.
+	// Required for: temporal monotonicity guard, HashEvent recomputation,
+	// chain verification, and standalone verifier (Week 5).
+	// Records inserted before Week 3 will have nil TemporalProof — this is expected.
+	if len(temporalProofJSON) > 0 {
+		e.TemporalProof = &dclv1.TemporalProof{}
+		if err := protojson.Unmarshal(temporalProofJSON, e.TemporalProof); err != nil {
+			return nil, fmt.Errorf("PostgresStore.GetEvidence: failed to unmarshal temporal_proof: %w", err)
+		}
+	}
+
 	return e, nil
 }
 
@@ -393,7 +427,8 @@ func (s *PostgresStore) GetEvidence(ctx context.Context, eventID string) (*dclv1
 func (s *PostgresStore) GetChainTip(ctx context.Context, chainID string) (*dclv1.EvidenceRecord, int64, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT event_id, event_hash, previous_hash, chain_id, chain_position,
-			merkle_root, merkle_inclusion_proof, storage_location, worm_lock_until, stored_at
+			merkle_root, merkle_inclusion_proof, storage_location, worm_lock_until, stored_at,
+			temporal_proof
 		FROM evidence_records
 		WHERE chain_id = $1
 		ORDER BY chain_position DESC
@@ -403,12 +438,14 @@ func (s *PostgresStore) GetChainTip(ctx context.Context, chainID string) (*dclv1
 	var wormLockUntil, storedAt time.Time
 	var proofBytes [][]byte
 	var dbPos int64
+	var temporalProofJSON []byte
 
 	err := row.Scan(
 		&e.EventId, &e.EventHash, &e.PreviousHash,
 		&e.ChainId, &dbPos,
 		&e.MerkleRoot, pq.Array(&proofBytes),
 		&e.StorageLocation, &wormLockUntil, &storedAt,
+		&temporalProofJSON,
 	)
 	if err == sql.ErrNoRows {
 		return nil, -1, nil
@@ -425,7 +462,31 @@ func (s *PostgresStore) GetChainTip(ctx context.Context, chainID string) (*dclv1
 	e.MerkleInclusionProof = proofBytes
 	e.WormLockUntil = timestamppb.New(wormLockUntil)
 	e.StoredAt = timestamppb.New(storedAt)
+
+	// TemporalProof is stored as JSONB using protojson encoding.
+	// Required for: temporal monotonicity guard, HashEvent recomputation,
+	// chain verification, and standalone verifier (Week 5).
+	// Records inserted before Week 3 will have nil TemporalProof — this is expected.
+	if len(temporalProofJSON) > 0 {
+		e.TemporalProof = &dclv1.TemporalProof{}
+		if err := protojson.Unmarshal(temporalProofJSON, e.TemporalProof); err != nil {
+			return nil, 0, fmt.Errorf("PostgresStore.GetChainTip: failed to unmarshal temporal_proof: %w", err)
+		}
+	}
+
 	return e, dbPos, nil
+}
+
+// CountPolicies returns the number of policy snapshots in the database.
+// Used by Replayer to enforce single-policy constraint until policy version
+// pinning is implemented in Week 5.
+func (s *PostgresStore) CountPolicies(ctx context.Context) (int, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM policy_snapshots").Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("PostgresStore.CountPolicies: %w", err)
+	}
+	return count, nil
 }
 
 // ---------------------------------------------------------------------------

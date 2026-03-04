@@ -111,6 +111,10 @@ func (m *mockBundlePolicyStore) GetLatestPolicy(ctx context.Context) (*dclv1.Pol
 	return proto.Clone(policySnapshot).(*dclv1.PolicySnapshot), nil
 }
 
+func (m *mockBundlePolicyStore) CountPolicies(ctx context.Context) (int, error) {
+	return 1, nil // always return 1 — single policy constraint satisfied
+}
+
 type mockBundleReplayer struct {
 	replayEventFn func(ctx context.Context, eventID string, at time.Time) (*dclv1.ReplayVerdict, error)
 }

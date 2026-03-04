@@ -92,6 +92,23 @@ func (r *Replayer) ReplayEvent(
 	// For MVI use the latest snapshot.
 	// Week 5 will fetch by policy version stored on EvidenceRecord.
 
+	// Week 5 hardening: fetch policy by version stored on EvidenceRecord.
+	// Until then, enforce single-policy constraint at runtime.
+	// Remove this guard when policy version pinning is implemented in Week 5.
+	count, err := r.policies.CountPolicies(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("Replayer.ReplayEvent: failed to count policies: %w", err)
+	}
+	if count > 1 {
+		return nil, fmt.Errorf(
+			"Replayer.ReplayEvent: non-determinism risk — %d policy snapshots exist. "+
+				"Replay is only deterministic with a single policy snapshot until "+
+				"policy version pinning is implemented (Week 5). "+
+				"Do not insert multiple policy versions before Week 5.",
+			count,
+		)
+	}
+
 	verdict := r.engine.Evaluate(event, consent, policySnapshot, at)
 	if verdict == nil {
 		return nil, fmt.Errorf("Replayer.ReplayEvent: policy engine returned nil verdict")

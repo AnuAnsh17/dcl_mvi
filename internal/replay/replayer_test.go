@@ -76,6 +76,10 @@ func (m *mockPolicyStore) GetLatestPolicy(ctx context.Context) (*dclv1.PolicySna
 	return m.getLatestPolicyFn(ctx)
 }
 
+func (m *mockPolicyStore) CountPolicies(ctx context.Context) (int, error) {
+	return 1, nil // always return 1 — single policy constraint satisfied
+}
+
 func TestReplay(t *testing.T) {
 	t.Run("ACCESS_LAWFUL", func(t *testing.T) {
 		event := buildValidEvent()
