@@ -31,12 +31,17 @@ type TemporalClient interface {
 	FetchProof(eventBytes []byte) (*dclv1.TemporalProof, error)
 }
 
+type ProofVerifier interface {
+	VerifyProof(proof *dclv1.TemporalProof, eventBytes []byte) error
+}
+
 // Builder appends events to a named hash chain and batches them into Merkle trees.
 type Builder struct {
-	hasher         *hasher.Hasher
-	evidence       storage.EvidenceStore
-	temporalClient TemporalClient
-	chainID        string
+	hasher           *hasher.Hasher
+	evidence         storage.EvidenceStore
+	temporalClient   TemporalClient
+	temporalVerifier ProofVerifier
+	chainID          string
 }
 
 // NewBuilder creates a new Builder for the given chain.
@@ -44,13 +49,15 @@ func NewBuilder(
 	h *hasher.Hasher,
 	es storage.EvidenceStore,
 	temporalClient TemporalClient,
+	temporalVerifier ProofVerifier,
 	chainID string,
 ) *Builder {
 	return &Builder{
-		hasher:         h,
-		evidence:       es,
-		temporalClient: temporalClient,
-		chainID:        chainID,
+		hasher:           h,
+		evidence:         es,
+		temporalClient:   temporalClient,
+		temporalVerifier: temporalVerifier,
+		chainID:          chainID,
 	}
 }
 
@@ -66,6 +73,9 @@ func (b *Builder) AppendEvent(
 	}
 	if b.temporalClient == nil {
 		return nil, fmt.Errorf("Builder.AppendEvent: temporal client is nil")
+	}
+	if b.temporalVerifier == nil {
+		return nil, fmt.Errorf("Builder.AppendEvent: temporal verifier is nil")
 	}
 	if event == nil {
 		return nil, fmt.Errorf("Builder.AppendEvent: event is nil")
@@ -91,6 +101,26 @@ func (b *Builder) AppendEvent(
 	proof, err := b.temporalClient.FetchProof(canonicalEventBytes)
 	if err != nil {
 		return nil, fmt.Errorf("Builder.AppendEvent: %w", err)
+	}
+	if err := b.temporalVerifier.VerifyProof(proof, canonicalEventBytes); err != nil {
+		return nil, fmt.Errorf(
+			"Builder.AppendEvent: temporal proof verification failed: %w",
+			err,
+		)
+	}
+
+	// Enforce monotonic temporal ordering to prevent rewind attacks.
+	if tip != nil {
+		prevTime := tip.TemporalProof.NotarizationTime.AsTime()
+		currTime := proof.NotarizationTime.AsTime()
+
+		if currTime.Before(prevTime) {
+			return nil, fmt.Errorf(
+				"Builder.AppendEvent: temporal rewind detected (new proof time %v before previous %v)",
+				currTime,
+				prevTime,
+			)
+		}
 	}
 
 	// Step 4: Determine previous hash and chain position.
