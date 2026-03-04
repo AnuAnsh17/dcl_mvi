@@ -110,7 +110,7 @@ func (b *Builder) AppendEvent(
 	}
 
 	// Enforce monotonic temporal ordering to prevent rewind attacks.
-	if tip != nil {
+	if tip != nil && tip.TemporalProof != nil {
 		prevTime := tip.TemporalProof.NotarizationTime.AsTime()
 		currTime := proof.NotarizationTime.AsTime()
 

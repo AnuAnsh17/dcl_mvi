@@ -1,0 +1,23 @@
+feat(cli): add replay CLI client (Week 4 Day 5)
+
+Introduces the `dcl` CLI for invoking the replay engine via gRPC.
+
+Supports:
+- dcl replay <event_id> --time <RFC3339 timestamp>
+
+Outputs forensic replay results including:
+- replay verdict
+- engine version
+- event hash
+- merkle root
+- chain position
+- evidence storage location
+
+Includes:
+- deterministic replay timestamp injection
+- gRPC connection timeout protection
+- defensive bundle validation
+- CLI-friendly error output
+
+This completes Week 4: end-to-end replay pipeline
+(Event → Consent → Policy → Evidence → Replay → Bundle → gRPC → CLI).

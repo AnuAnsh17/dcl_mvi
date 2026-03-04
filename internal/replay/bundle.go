@@ -87,7 +87,12 @@ func (b *BundleBuilder) BuildEvidenceBundle(
 		return nil, fmt.Errorf("BundleBuilder.BuildEvidenceBundle: event not found: %s", eventID)
 	}
 
-	consent, err := b.consents.GetActiveConsentForSubject(ctx, event.SubjectId, at)
+	var consent *dclv1.ConsentRecord
+	if event.ConsentId != "" {
+		consent, err = b.consents.GetConsent(ctx, event.ConsentId)
+	} else {
+		consent, err = b.consents.GetActiveConsentForSubject(ctx, event.SubjectId, at)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("BundleBuilder.BuildEvidenceBundle: %w", err)
 	}

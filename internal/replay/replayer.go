@@ -72,7 +72,12 @@ func (r *Replayer) ReplayEvent(
 		return nil, fmt.Errorf("Replayer.ReplayEvent: event not found: %s", eventID)
 	}
 
-	consent, err := r.consents.GetActiveConsentForSubject(ctx, event.SubjectId, at)
+	var consent *dclv1.ConsentRecord
+	if event.ConsentId != "" {
+		consent, err = r.consents.GetConsent(ctx, event.ConsentId)
+	} else {
+		consent, err = r.consents.GetActiveConsentForSubject(ctx, event.SubjectId, at)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("Replayer.ReplayEvent: %w", err)
 	}

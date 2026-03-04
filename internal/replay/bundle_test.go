@@ -44,6 +44,13 @@ func (m *mockBundleConsentStore) InsertConsent(ctx context.Context, consent *dcl
 }
 
 func (m *mockBundleConsentStore) GetConsent(ctx context.Context, consentID string) (*dclv1.ConsentRecord, error) {
+	if m.getActiveConsentForSubjectFn != nil {
+		consent, err := m.getActiveConsentForSubjectFn(ctx, "", time.Time{})
+		if consent == nil || err != nil {
+			return consent, err
+		}
+		return proto.Clone(consent).(*dclv1.ConsentRecord), nil
+	}
 	return nil, nil
 }
 

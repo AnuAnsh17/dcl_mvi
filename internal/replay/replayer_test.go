@@ -44,6 +44,9 @@ func (m *mockConsentStore) InsertConsent(ctx context.Context, consent *dclv1.Con
 }
 
 func (m *mockConsentStore) GetConsent(ctx context.Context, consentID string) (*dclv1.ConsentRecord, error) {
+	if m.getActiveConsentForSubjectFn != nil {
+		return m.getActiveConsentForSubjectFn(ctx, "", time.Time{})
+	}
 	return nil, nil
 }
 

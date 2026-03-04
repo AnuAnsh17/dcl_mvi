@@ -24,6 +24,21 @@ import (
 	dclv1 "github.com/AnuAnsh17/dcl/proto/dcl/v1"
 )
 
+type dummyTemporal struct{}
+
+func (d *dummyTemporal) FetchProof(eb []byte) (*dclv1.TemporalProof, error) {
+	return &dclv1.TemporalProof{
+		AuthorityId:      "mock",
+		Nonce:            bytes.Repeat([]byte{0xAA}, 32),
+		NotarizationTime: timestamppb.New(time.Unix(1700000000, 0).UTC()),
+		ProofBytes:       bytes.Repeat([]byte{0xBB}, 96),
+	}, nil
+}
+
+func (d *dummyTemporal) VerifyProof(p *dclv1.TemporalProof, eb []byte) error {
+	return nil
+}
+
 func TestIntegration_EndToEnd_ImmutabilityPipeline(t *testing.T) {
 	ctx := context.Background()
 
@@ -64,7 +79,8 @@ func TestIntegration_EndToEnd_ImmutabilityPipeline(t *testing.T) {
 	// Initialize hasher and chain builder (real Postgres-backed evidence store).
 	h := hasher.NewHasher()
 	chainID := fmt.Sprintf("integ-%s", testRunID)
-	builder := chain.NewChainBuilder(h, pgStore, chainID)
+	dummy := &dummyTemporal{}
+	builder := chain.NewBuilder(h, pgStore, dummy, dummy, chainID)
 
 	// ---------------------------------------------------------------------------
 	// 2. Generate 50 deterministic events
