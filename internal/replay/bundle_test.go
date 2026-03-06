@@ -88,6 +88,10 @@ func (m *mockBundleEvidenceStore) GetChainTip(ctx context.Context, chainID strin
 	return nil, -1, nil
 }
 
+func (m *mockBundleEvidenceStore) GetChainSegment(ctx context.Context, chainID string, from int64, to int64) ([]*dclv1.EvidenceRecord, error) {
+	return nil, nil
+}
+
 type mockBundlePolicyStore struct {
 	getLatestPolicyFn func(ctx context.Context) (*dclv1.PolicySnapshot, error)
 }
@@ -96,7 +100,7 @@ func (m *mockBundlePolicyStore) InsertPolicy(ctx context.Context, policy *dclv1.
 	return nil
 }
 
-func (m *mockBundlePolicyStore) GetPolicy(ctx context.Context, policyVersion string) (*dclv1.PolicySnapshot, error) {
+func (m *mockBundlePolicyStore) GetPolicy(ctx context.Context, policyVersion uint64) (*dclv1.PolicySnapshot, error) {
 	return nil, nil
 }
 
@@ -112,7 +116,14 @@ func (m *mockBundlePolicyStore) GetLatestPolicy(ctx context.Context) (*dclv1.Pol
 }
 
 func (m *mockBundlePolicyStore) CountPolicies(ctx context.Context) (int, error) {
-	return 1, nil // always return 1 — single policy constraint satisfied
+	return 1, nil
+}
+
+func (m *mockBundlePolicyStore) GetPolicyByVersion(ctx context.Context, version uint64) (*dclv1.PolicySnapshot, error) {
+	if m.getLatestPolicyFn != nil {
+		return m.getLatestPolicyFn(ctx)
+	}
+	return nil, nil
 }
 
 type mockBundleReplayer struct {
@@ -497,7 +508,7 @@ func buildBundleEvidence() *dclv1.EvidenceRecord {
 
 func buildBundlePolicy() *dclv1.PolicySnapshot {
 	return &dclv1.PolicySnapshot{
-		PolicyVersion: "DPDP-v1.0.0",
+		PolicyVersion: 1,
 		PolicyHash:    []byte("deterministic-policy-hash"),
 		CapturedAt:    timestamppb.New(time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC)),
 		RoleAuthorizations: []*dclv1.RoleAuthorization{

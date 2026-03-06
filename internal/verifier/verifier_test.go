@@ -53,7 +53,7 @@ func buildTestConsent() *dclv1.ConsentRecord {
 // buildTestPolicy creates a valid policy snapshot.
 func buildTestPolicy() *dclv1.PolicySnapshot {
 	return &dclv1.PolicySnapshot{
-		PolicyVersion: "policy-v1.0",
+		PolicyVersion: 1,
 		PolicyHash:    []byte("deterministic-policy-hash"),
 		CapturedAt:    timestamppb.New(fixedTime.Add(-24 * time.Hour)),
 		RoleAuthorizations: []*dclv1.RoleAuthorization{

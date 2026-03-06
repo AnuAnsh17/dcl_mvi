@@ -29,6 +29,7 @@ type Replayer struct {
 	events   storage.EventStore
 	consents storage.ConsentStore
 	policies storage.PolicyStore
+	evidence storage.EvidenceStore
 	engine   *policy.Engine
 }
 
@@ -36,12 +37,14 @@ func NewReplayer(
 	events storage.EventStore,
 	consents storage.ConsentStore,
 	policies storage.PolicyStore,
+	evidence storage.EvidenceStore,
 	engine *policy.Engine,
 ) *Replayer {
 	return &Replayer{
 		events:   events,
 		consents: consents,
 		policies: policies,
+		evidence: evidence,
 		engine:   engine,
 	}
 }
@@ -84,29 +87,24 @@ func (r *Replayer) ReplayEvent(
 	// consent may be nil - policy engine handles nil consent as INSUFFICIENT_EVIDENCE
 	// Do NOT return error on nil consent
 
-	policySnapshot, err := r.policies.GetLatestPolicy(ctx)
+	// Replay loads the exact policy version pinned on the EvidenceRecord.
+	// This guarantees deterministic reproduction of the original decision.
+	var policySnapshot *dclv1.PolicySnapshot
+	evidenceRecord, err := r.evidence.GetEvidence(ctx, eventID)
 	if err != nil {
 		return nil, fmt.Errorf("Replayer.ReplayEvent: %w", err)
 	}
-	// In a full implementation this should fetch the policy snapshot active at `at`.
-	// For MVI use the latest snapshot.
-	// Week 5 will fetch by policy version stored on EvidenceRecord.
-
-	// Week 5 hardening: fetch policy by version stored on EvidenceRecord.
-	// Until then, enforce single-policy constraint at runtime.
-	// Remove this guard when policy version pinning is implemented in Week 5.
-	count, err := r.policies.CountPolicies(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("Replayer.ReplayEvent: failed to count policies: %w", err)
-	}
-	if count > 1 {
-		return nil, fmt.Errorf(
-			"Replayer.ReplayEvent: non-determinism risk — %d policy snapshots exist. "+
-				"Replay is only deterministic with a single policy snapshot until "+
-				"policy version pinning is implemented (Week 5). "+
-				"Do not insert multiple policy versions before Week 5.",
-			count,
-		)
+	if evidenceRecord != nil && evidenceRecord.PinnedPolicyVersion > 0 {
+		policySnapshot, err = r.policies.GetPolicyByVersion(ctx, evidenceRecord.PinnedPolicyVersion)
+		if err != nil {
+			return nil, fmt.Errorf("Replayer.ReplayEvent: %w", err)
+		}
+	} else {
+		// Fallback for legacy records (pre-Week-6): use latest policy.
+		policySnapshot, err = r.policies.GetLatestPolicy(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("Replayer.ReplayEvent: %w", err)
+		}
 	}
 
 	verdict := r.engine.Evaluate(event, consent, policySnapshot, at)

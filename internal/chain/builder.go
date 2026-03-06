@@ -39,6 +39,7 @@ type ProofVerifier interface {
 type Builder struct {
 	hasher           *hasher.Hasher
 	evidence         storage.EvidenceStore
+	policies         storage.PolicyStore
 	temporalClient   TemporalClient
 	temporalVerifier ProofVerifier
 	chainID          string
@@ -48,6 +49,7 @@ type Builder struct {
 func NewBuilder(
 	h *hasher.Hasher,
 	es storage.EvidenceStore,
+	policies storage.PolicyStore,
 	temporalClient TemporalClient,
 	temporalVerifier ProofVerifier,
 	chainID string,
@@ -55,6 +57,7 @@ func NewBuilder(
 	return &Builder{
 		hasher:           h,
 		evidence:         es,
+		policies:         policies,
 		temporalClient:   temporalClient,
 		temporalVerifier: temporalVerifier,
 		chainID:          chainID,
@@ -151,7 +154,25 @@ func (b *Builder) AppendEvent(
 		return nil, fmt.Errorf("Builder.AppendEvent: %w", err)
 	}
 
-	// Step 6: Build and persist record.
+	// Step 6: Policy version pinning ensures replay determinism.
+	// The exact policy used when this event was ingested is stored
+	// permanently on the EvidenceRecord.
+	var pinnedPolicyVersion uint64
+	if b.policies != nil {
+		policySnapshot, err := b.policies.GetLatestPolicy(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("Builder.AppendEvent: failed to fetch policy for pinning: %w", err)
+		}
+		if policySnapshot != nil {
+			// Policy version pinning ensures deterministic replay.
+			// The numeric policy version from the snapshot is written directly
+			// onto the EvidenceRecord so future replays use the exact policy
+			// that was active when the event was ingested.
+			pinnedPolicyVersion = policySnapshot.PolicyVersion
+		}
+	}
+
+	// Step 7: Build and persist record.
 	record := &dclv1.EvidenceRecord{
 		EventId:              event.EventId,
 		EventHash:            eventHash,
@@ -159,6 +180,7 @@ func (b *Builder) AppendEvent(
 		ChainId:              b.chainID,
 		ChainPosition:        chainPosition,
 		TemporalProof:        proof,
+		PinnedPolicyVersion:  pinnedPolicyVersion,
 		MerkleRoot:           nil,
 		MerkleInclusionProof: nil,
 		StorageLocation:      "",

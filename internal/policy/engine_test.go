@@ -45,7 +45,7 @@ func makeValidInputs() (*dclv1.Event, *dclv1.ConsentRecord, *dclv1.PolicySnapsho
 	}
 
 	policy := &dclv1.PolicySnapshot{
-		PolicyVersion:   "DPDP-v2.1",
+		PolicyVersion:   2,
 		PolicyHash:      make([]byte, 32),
 		CapturedAt:      timestamppb.New(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)),
 		RegulatoryBasis: "DPDP_2023",

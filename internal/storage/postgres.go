@@ -270,10 +270,10 @@ func (s *PostgresStore) InsertPolicy(ctx context.Context, policy *dclv1.PolicySn
 //  3. Overwrite the unmarshaled proto's scalar fields with row-level values.
 //     Row columns are AUTHORITATIVE for scalars; JSONB is authoritative for
 //     nested repeated fields.
-func (s *PostgresStore) GetPolicy(ctx context.Context, policyVersion string) (*dclv1.PolicySnapshot, error) {
+func (s *PostgresStore) GetPolicy(ctx context.Context, policyVersion uint64) (*dclv1.PolicySnapshot, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT policy_version, policy_hash, captured_at, regulatory_basis, snapshot_data
-		FROM policy_snapshots WHERE policy_version = $1`, policyVersion)
+		FROM policy_snapshots WHERE policy_version = CAST($1 AS TEXT)`, policyVersion)
 	return s.scanPolicy(row)
 }
 
@@ -290,7 +290,8 @@ func (s *PostgresStore) GetLatestPolicy(ctx context.Context) (*dclv1.PolicySnaps
 
 // scanPolicy reconstructs a PolicySnapshot from a database row.
 func (s *PostgresStore) scanPolicy(row *sql.Row) (*dclv1.PolicySnapshot, error) {
-	var version, regulatoryBasis string
+	var version uint64
+	var regulatoryBasis string
 	var policyHash []byte
 	var capturedAt time.Time
 	var snapshotData []byte
@@ -324,6 +325,18 @@ func (s *PostgresStore) scanPolicy(row *sql.Row) (*dclv1.PolicySnapshot, error) 
 
 // InsertEvidence stores an evidence record.
 // stored_at uses database NOW() — audit timestamp only (not business logic time).
+//
+// EvidenceRecord is immutable once inserted.
+// After persistence the following fields must never change:
+//
+//	EventHash
+//	PreviousHash
+//	ChainPosition
+//	TemporalProof
+//	PinnedPolicyVersion
+//
+// This immutability property is required for forensic integrity
+// and deterministic replay guarantees.
 func (s *PostgresStore) InsertEvidence(ctx context.Context, evidence *dclv1.EvidenceRecord) error {
 	// Convert merkle_inclusion_proof from [][]byte to a format pq.Array can handle.
 	proofBytes := make([][]byte, len(evidence.MerkleInclusionProof))
@@ -347,12 +360,19 @@ func (s *PostgresStore) InsertEvidence(ctx context.Context, evidence *dclv1.Evid
 		}
 	}
 
+	// If pinned_policy_version is zero, store NULL (pre-Week-6 records).
+	var pinnedPolicyVersion *int64
+	if evidence.PinnedPolicyVersion > 0 {
+		v := int64(evidence.PinnedPolicyVersion)
+		pinnedPolicyVersion = &v
+	}
+
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO evidence_records (
 			event_id, event_hash, previous_hash, chain_id, chain_position,
 			merkle_root, merkle_inclusion_proof, storage_location, worm_lock_until,
-			temporal_proof
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+			temporal_proof, pinned_policy_version
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
 		evidence.EventId,
 		evidence.EventHash,
 		evidence.PreviousHash,
@@ -363,6 +383,7 @@ func (s *PostgresStore) InsertEvidence(ctx context.Context, evidence *dclv1.Evid
 		evidence.StorageLocation,
 		evidence.WormLockUntil.AsTime(),
 		temporalProofJSON,
+		pinnedPolicyVersion,
 	)
 	if err != nil {
 		return fmt.Errorf("PostgresStore.InsertEvidence: %w", err)
@@ -375,7 +396,7 @@ func (s *PostgresStore) GetEvidence(ctx context.Context, eventID string) (*dclv1
 	row := s.db.QueryRowContext(ctx,
 		`SELECT event_id, event_hash, previous_hash, chain_id, chain_position,
 			merkle_root, merkle_inclusion_proof, storage_location, worm_lock_until, stored_at,
-			temporal_proof
+			temporal_proof, pinned_policy_version
 		FROM evidence_records WHERE event_id = $1`, eventID)
 
 	e := &dclv1.EvidenceRecord{}
@@ -383,13 +404,14 @@ func (s *PostgresStore) GetEvidence(ctx context.Context, eventID string) (*dclv1
 	var proofBytes [][]byte
 	var dbPos int64
 	var temporalProofJSON []byte
+	var pinnedPolicyVersion sql.NullInt64
 
 	err := row.Scan(
 		&e.EventId, &e.EventHash, &e.PreviousHash,
 		&e.ChainId, &dbPos,
 		&e.MerkleRoot, pq.Array(&proofBytes),
 		&e.StorageLocation, &wormLockUntil, &storedAt,
-		&temporalProofJSON,
+		&temporalProofJSON, &pinnedPolicyVersion,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -408,14 +430,15 @@ func (s *PostgresStore) GetEvidence(ctx context.Context, eventID string) (*dclv1
 	e.StoredAt = timestamppb.New(storedAt)
 
 	// TemporalProof is stored as JSONB using protojson encoding.
-	// Required for: temporal monotonicity guard, HashEvent recomputation,
-	// chain verification, and standalone verifier (Week 5).
-	// Records inserted before Week 3 will have nil TemporalProof — this is expected.
 	if len(temporalProofJSON) > 0 {
 		e.TemporalProof = &dclv1.TemporalProof{}
 		if err := protojson.Unmarshal(temporalProofJSON, e.TemporalProof); err != nil {
 			return nil, fmt.Errorf("PostgresStore.GetEvidence: failed to unmarshal temporal_proof: %w", err)
 		}
+	}
+
+	if pinnedPolicyVersion.Valid {
+		e.PinnedPolicyVersion = uint64(pinnedPolicyVersion.Int64)
 	}
 
 	return e, nil
@@ -428,7 +451,7 @@ func (s *PostgresStore) GetChainTip(ctx context.Context, chainID string) (*dclv1
 	row := s.db.QueryRowContext(ctx,
 		`SELECT event_id, event_hash, previous_hash, chain_id, chain_position,
 			merkle_root, merkle_inclusion_proof, storage_location, worm_lock_until, stored_at,
-			temporal_proof
+			temporal_proof, pinned_policy_version
 		FROM evidence_records
 		WHERE chain_id = $1
 		ORDER BY chain_position DESC
@@ -439,13 +462,14 @@ func (s *PostgresStore) GetChainTip(ctx context.Context, chainID string) (*dclv1
 	var proofBytes [][]byte
 	var dbPos int64
 	var temporalProofJSON []byte
+	var pinnedPolicyVersion sql.NullInt64
 
 	err := row.Scan(
 		&e.EventId, &e.EventHash, &e.PreviousHash,
 		&e.ChainId, &dbPos,
 		&e.MerkleRoot, pq.Array(&proofBytes),
 		&e.StorageLocation, &wormLockUntil, &storedAt,
-		&temporalProofJSON,
+		&temporalProofJSON, &pinnedPolicyVersion,
 	)
 	if err == sql.ErrNoRows {
 		return nil, -1, nil
@@ -463,10 +487,6 @@ func (s *PostgresStore) GetChainTip(ctx context.Context, chainID string) (*dclv1
 	e.WormLockUntil = timestamppb.New(wormLockUntil)
 	e.StoredAt = timestamppb.New(storedAt)
 
-	// TemporalProof is stored as JSONB using protojson encoding.
-	// Required for: temporal monotonicity guard, HashEvent recomputation,
-	// chain verification, and standalone verifier (Week 5).
-	// Records inserted before Week 3 will have nil TemporalProof — this is expected.
 	if len(temporalProofJSON) > 0 {
 		e.TemporalProof = &dclv1.TemporalProof{}
 		if err := protojson.Unmarshal(temporalProofJSON, e.TemporalProof); err != nil {
@@ -474,19 +494,82 @@ func (s *PostgresStore) GetChainTip(ctx context.Context, chainID string) (*dclv1
 		}
 	}
 
+	if pinnedPolicyVersion.Valid {
+		e.PinnedPolicyVersion = uint64(pinnedPolicyVersion.Int64)
+	}
+
 	return e, dbPos, nil
 }
 
-// CountPolicies returns the number of policy snapshots in the database.
-// Used by Replayer to enforce single-policy constraint until policy version
-// pinning is implemented in Week 5.
-func (s *PostgresStore) CountPolicies(ctx context.Context) (int, error) {
-	var count int
-	err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM policy_snapshots").Scan(&count)
+// GetPolicyByVersion retrieves a policy snapshot by its numeric version.
+// Used by the replayer to load the exact policy pinned on an EvidenceRecord.
+// Returns nil, nil if not found.
+func (s *PostgresStore) GetPolicyByVersion(ctx context.Context, version uint64) (*dclv1.PolicySnapshot, error) {
+	row := s.db.QueryRowContext(ctx,
+		`SELECT policy_version, policy_hash, captured_at, regulatory_basis, snapshot_data
+		FROM policy_snapshots
+		WHERE policy_version = CAST($1 AS TEXT)`, version)
+	return s.scanPolicy(row)
+}
+
+// GetChainSegment returns evidence records for a chain segment.
+// Records are ordered by chain_position ASC.
+func (s *PostgresStore) GetChainSegment(ctx context.Context, chainID string, from int64, to int64) ([]*dclv1.EvidenceRecord, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT event_id, event_hash, previous_hash, chain_id, chain_position,
+			merkle_root, merkle_inclusion_proof, storage_location, worm_lock_until, stored_at,
+			temporal_proof, pinned_policy_version
+		FROM evidence_records
+		WHERE chain_id = $1
+		  AND chain_position >= $2
+		  AND chain_position <= $3
+		ORDER BY chain_position ASC`, chainID, from, to)
 	if err != nil {
-		return 0, fmt.Errorf("PostgresStore.CountPolicies: %w", err)
+		return nil, fmt.Errorf("PostgresStore.GetChainSegment: %w", err)
 	}
-	return count, nil
+	defer rows.Close()
+
+	var records []*dclv1.EvidenceRecord
+	for rows.Next() {
+		e := &dclv1.EvidenceRecord{}
+		var wormLockUntil, storedAt time.Time
+		var proofBytes [][]byte
+		var dbPos int64
+		var temporalProofJSON []byte
+		var pinnedPolicyVersion sql.NullInt64
+
+		if err := rows.Scan(
+			&e.EventId, &e.EventHash, &e.PreviousHash,
+			&e.ChainId, &dbPos,
+			&e.MerkleRoot, pq.Array(&proofBytes),
+			&e.StorageLocation, &wormLockUntil, &storedAt,
+			&temporalProofJSON, &pinnedPolicyVersion,
+		); err != nil {
+			return nil, fmt.Errorf("PostgresStore.GetChainSegment: %w", err)
+		}
+
+		if dbPos < 0 {
+			return nil, fmt.Errorf("storage: negative chain_position in database")
+		}
+		e.ChainPosition = uint64(dbPos)
+		e.MerkleInclusionProof = proofBytes
+		e.WormLockUntil = timestamppb.New(wormLockUntil)
+		e.StoredAt = timestamppb.New(storedAt)
+
+		if len(temporalProofJSON) > 0 {
+			e.TemporalProof = &dclv1.TemporalProof{}
+			if err := protojson.Unmarshal(temporalProofJSON, e.TemporalProof); err != nil {
+				return nil, fmt.Errorf("PostgresStore.GetChainSegment: failed to unmarshal temporal_proof: %w", err)
+			}
+		}
+
+		if pinnedPolicyVersion.Valid {
+			e.PinnedPolicyVersion = uint64(pinnedPolicyVersion.Int64)
+		}
+
+		records = append(records, e)
+	}
+	return records, rows.Err()
 }
 
 // ---------------------------------------------------------------------------

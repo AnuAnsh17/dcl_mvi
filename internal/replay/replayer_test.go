@@ -58,14 +58,15 @@ func (m *mockConsentStore) GetActiveConsentForSubject(ctx context.Context, subje
 }
 
 type mockPolicyStore struct {
-	getLatestPolicyFn func(ctx context.Context) (*dclv1.PolicySnapshot, error)
+	getLatestPolicyFn    func(ctx context.Context) (*dclv1.PolicySnapshot, error)
+	getPolicyByVersionFn func(ctx context.Context, version uint64) (*dclv1.PolicySnapshot, error)
 }
 
 func (m *mockPolicyStore) InsertPolicy(ctx context.Context, policySnapshot *dclv1.PolicySnapshot) error {
 	return nil
 }
 
-func (m *mockPolicyStore) GetPolicy(ctx context.Context, policyVersion string) (*dclv1.PolicySnapshot, error) {
+func (m *mockPolicyStore) GetPolicy(ctx context.Context, policyVersion uint64) (*dclv1.PolicySnapshot, error) {
 	return nil, nil
 }
 
@@ -76,8 +77,31 @@ func (m *mockPolicyStore) GetLatestPolicy(ctx context.Context) (*dclv1.PolicySna
 	return m.getLatestPolicyFn(ctx)
 }
 
-func (m *mockPolicyStore) CountPolicies(ctx context.Context) (int, error) {
-	return 1, nil // always return 1 — single policy constraint satisfied
+func (m *mockPolicyStore) GetPolicyByVersion(ctx context.Context, version uint64) (*dclv1.PolicySnapshot, error) {
+	if m.getPolicyByVersionFn != nil {
+		return m.getPolicyByVersionFn(ctx, version)
+	}
+	// fallback: delegate to getLatestPolicyFn for existing tests
+	if m.getLatestPolicyFn != nil {
+		return m.getLatestPolicyFn(ctx)
+	}
+	return nil, nil
+}
+
+type mockReplayerEvidenceStore struct{}
+
+func (m *mockReplayerEvidenceStore) InsertEvidence(ctx context.Context, evidence *dclv1.EvidenceRecord) error {
+	return nil
+}
+func (m *mockReplayerEvidenceStore) GetEvidence(ctx context.Context, eventID string) (*dclv1.EvidenceRecord, error) {
+	// Return nil — legacy records fall back to latest policy
+	return nil, nil
+}
+func (m *mockReplayerEvidenceStore) GetChainTip(ctx context.Context, chainID string) (*dclv1.EvidenceRecord, int64, error) {
+	return nil, -1, nil
+}
+func (m *mockReplayerEvidenceStore) GetChainSegment(ctx context.Context, chainID string, from int64, to int64) ([]*dclv1.EvidenceRecord, error) {
+	return nil, nil
 }
 
 func TestReplay(t *testing.T) {
@@ -103,6 +127,7 @@ func TestReplay(t *testing.T) {
 					return policySnapshot, nil
 				},
 			},
+			&mockReplayerEvidenceStore{},
 			buildTestEngine(),
 		)
 
@@ -141,6 +166,7 @@ func TestReplay(t *testing.T) {
 					return policySnapshot, nil
 				},
 			},
+			&mockReplayerEvidenceStore{},
 			buildTestEngine(),
 		)
 
@@ -177,6 +203,7 @@ func TestReplay(t *testing.T) {
 					return policySnapshot, nil
 				},
 			},
+			&mockReplayerEvidenceStore{},
 			buildTestEngine(),
 		)
 
@@ -197,6 +224,7 @@ func TestReplay(t *testing.T) {
 			&mockEventStore{},
 			&mockConsentStore{},
 			&mockPolicyStore{},
+			&mockReplayerEvidenceStore{},
 			buildTestEngine(),
 		)
 
@@ -211,6 +239,7 @@ func TestReplay(t *testing.T) {
 			&mockEventStore{},
 			&mockConsentStore{},
 			&mockPolicyStore{},
+			&mockReplayerEvidenceStore{},
 			buildTestEngine(),
 		)
 
@@ -229,6 +258,7 @@ func TestReplay(t *testing.T) {
 			},
 			&mockConsentStore{},
 			&mockPolicyStore{},
+			&mockReplayerEvidenceStore{},
 			buildTestEngine(),
 		)
 
@@ -260,6 +290,7 @@ func TestReplay(t *testing.T) {
 					return policySnapshot, nil
 				},
 			},
+			&mockReplayerEvidenceStore{},
 			buildTestEngine(),
 		)
 
@@ -303,6 +334,7 @@ func TestReplay(t *testing.T) {
 					return policySnapshot, nil
 				},
 			},
+			&mockReplayerEvidenceStore{},
 			buildTestEngine(),
 		)
 
@@ -351,6 +383,7 @@ func TestReplay(t *testing.T) {
 					return policySnapshot, nil
 				},
 			},
+			&mockReplayerEvidenceStore{},
 			buildTestEngine(),
 		)
 
@@ -405,7 +438,7 @@ func buildValidConsent() *dclv1.ConsentRecord {
 
 func buildValidPolicy() *dclv1.PolicySnapshot {
 	return &dclv1.PolicySnapshot{
-		PolicyVersion: "DPDP-v1.0.0",
+		PolicyVersion: 1,
 		PolicyHash:    []byte("deterministic-policy-hash"),
 		CapturedAt:    timestamppb.New(time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC)),
 		RoleAuthorizations: []*dclv1.RoleAuthorization{

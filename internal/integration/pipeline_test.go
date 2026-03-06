@@ -80,7 +80,7 @@ func TestIntegration_EndToEnd_ImmutabilityPipeline(t *testing.T) {
 	h := hasher.NewHasher()
 	chainID := fmt.Sprintf("integ-%s", testRunID)
 	dummy := &dummyTemporal{}
-	builder := chain.NewBuilder(h, pgStore, dummy, dummy, chainID)
+	builder := chain.NewBuilder(h, pgStore, nil, dummy, dummy, chainID)
 
 	// ---------------------------------------------------------------------------
 	// 2. Generate 50 deterministic events

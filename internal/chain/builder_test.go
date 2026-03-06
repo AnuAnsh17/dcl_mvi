@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -18,14 +19,19 @@ import (
 // ---------------------------------------------------------------------------
 // Mock Temporal Client
 // ---------------------------------------------------------------------------
+type deterministicTemporalClient struct {
+	proof *dclv1.TemporalProof
+}
+
+func (d *deterministicTemporalClient) FetchProof(eventBytes []byte) (*dclv1.TemporalProof, error) {
+	return proto.Clone(d.proof).(*dclv1.TemporalProof), nil
+}
+
 type mockTemporalClient struct{}
 
 func (m *mockTemporalClient) FetchProof(eventBytes []byte) (*dclv1.TemporalProof, error) {
 	return &dclv1.TemporalProof{
-		AuthorityId:      "mock-provider",
-		Nonce:            bytes.Repeat([]byte{0xAA}, 32),
-		ProofBytes:       bytes.Repeat([]byte{0xBB}, 96),
-		NotarizationTime: timestamppb.Now(),
+		NotarizationTime: timestamppb.New(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
 	}, nil
 }
 
@@ -76,6 +82,10 @@ func (m *mockEvidenceStore) GetChainTip(_ context.Context, chainID string) (*dcl
 	return tip, int64(tip.ChainPosition), nil
 }
 
+func (m *mockEvidenceStore) GetChainSegment(_ context.Context, chainID string, from int64, to int64) ([]*dclv1.EvidenceRecord, error) {
+	return nil, nil
+}
+
 // ---------------------------------------------------------------------------
 // Helper: build a minimal test event.
 // ---------------------------------------------------------------------------
@@ -104,10 +114,19 @@ func makeTestEvent(id string) *dclv1.Event {
 
 func TestChainBuilder(t *testing.T) {
 	ctx := context.Background()
+	fixedTime := timestamppb.New(
+		time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+	)
+	proof := &dclv1.TemporalProof{
+		NotarizationTime: fixedTime,
+	}
+	temporalClient := &deterministicTemporalClient{
+		proof: proof,
+	}
 
 	t.Run("genesis event", func(t *testing.T) {
 		mock := newMockEvidenceStore()
-		builder := NewBuilder(hasher.NewHasher(), mock, &mockTemporalClient{}, &mockProofVerifier{}, "test-chain")
+		builder := NewBuilder(hasher.NewHasher(), mock, nil, temporalClient, &mockProofVerifier{}, "test-chain")
 
 		event := makeTestEvent("EVT-GENESIS")
 		rec, err := builder.AppendEvent(ctx, event)
@@ -135,7 +154,7 @@ func TestChainBuilder(t *testing.T) {
 
 	t.Run("chain continuation", func(t *testing.T) {
 		mock := newMockEvidenceStore()
-		builder := NewBuilder(hasher.NewHasher(), mock, &mockTemporalClient{}, &mockProofVerifier{}, "test-chain")
+		builder := NewBuilder(hasher.NewHasher(), mock, nil, temporalClient, &mockProofVerifier{}, "test-chain")
 
 		e1 := makeTestEvent("EVT-001")
 		rec1, err := builder.AppendEvent(ctx, e1)
@@ -167,14 +186,14 @@ func TestChainBuilder(t *testing.T) {
 		event := makeTestEvent("EVT-DET")
 
 		mock1 := newMockEvidenceStore()
-		builder1 := NewBuilder(hasher.NewHasher(), mock1, &mockTemporalClient{}, &mockProofVerifier{}, "det-chain")
+		builder1 := NewBuilder(hasher.NewHasher(), mock1, nil, temporalClient, &mockProofVerifier{}, "det-chain")
 		rec1, err := builder1.AppendEvent(ctx, event)
 		if err != nil {
 			t.Fatalf("builder1 failed: %v", err)
 		}
 
 		mock2 := newMockEvidenceStore()
-		builder2 := NewBuilder(hasher.NewHasher(), mock2, &mockTemporalClient{}, &mockProofVerifier{}, "det-chain")
+		builder2 := NewBuilder(hasher.NewHasher(), mock2, nil, temporalClient, &mockProofVerifier{}, "det-chain")
 		rec2, err := builder2.AppendEvent(ctx, event)
 		if err != nil {
 			t.Fatalf("builder2 failed: %v", err)
@@ -187,7 +206,7 @@ func TestChainBuilder(t *testing.T) {
 
 	t.Run("finalize batch basic", func(t *testing.T) {
 		mock := newMockEvidenceStore()
-		builder := NewBuilder(hasher.NewHasher(), mock, &mockTemporalClient{}, &mockProofVerifier{}, "batch-chain")
+		builder := NewBuilder(hasher.NewHasher(), mock, nil, temporalClient, &mockProofVerifier{}, "batch-chain")
 
 		var records []*dclv1.EvidenceRecord
 		for i := 0; i < 4; i++ {
@@ -217,7 +236,7 @@ func TestChainBuilder(t *testing.T) {
 
 	t.Run("merkle proof verification", func(t *testing.T) {
 		mock := newMockEvidenceStore()
-		builder := NewBuilder(hasher.NewHasher(), mock, &mockTemporalClient{}, &mockProofVerifier{}, "proof-chain")
+		builder := NewBuilder(hasher.NewHasher(), mock, nil, temporalClient, &mockProofVerifier{}, "proof-chain")
 
 		var records []*dclv1.EvidenceRecord
 		for i := 0; i < 4; i++ {
@@ -245,7 +264,7 @@ func TestChainBuilder(t *testing.T) {
 		// This test proves the canonical chain hash formula
 		// is implemented end-to-end without secondary hashing.
 		mock := newMockEvidenceStore()
-		builder := NewBuilder(hasher.NewHasher(), mock, &mockTemporalClient{}, &mockProofVerifier{}, "link-chain")
+		builder := NewBuilder(hasher.NewHasher(), mock, nil, temporalClient, &mockProofVerifier{}, "link-chain")
 		h := hasher.NewHasher()
 
 		event := makeTestEvent("EVT-LINK")

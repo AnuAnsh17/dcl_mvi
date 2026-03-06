@@ -95,7 +95,7 @@ func main() {
 
 	engine := policy.NewEngine()
 
-	replayer := replay.NewReplayer(store, store, store, engine)
+	replayer := replay.NewReplayer(store, store, store, store, engine)
 
 	bundleBuilder := replay.NewBundleBuilder(store, store, store, store, replayer)
 

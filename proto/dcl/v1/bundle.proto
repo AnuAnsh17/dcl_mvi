@@ -120,7 +120,7 @@ message PolicyContext {
   // Policy version active at event time. E.g. "DPDP-v2.1".
   // Serves Invariant 3 (Deterministic Replayability): identifies the exact policy
   // snapshot used for the access decision.
-  string policy_version = 1;
+  uint64 policy_version = 1;
 
   // SHA-256 hash of the policy snapshot, hex-encoded.
   // Serves Invariant 1 (Immutability): proves the policy snapshot included in the

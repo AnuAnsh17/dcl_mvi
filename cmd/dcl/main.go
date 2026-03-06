@@ -26,12 +26,18 @@ func main() {
 	case "verify":
 		runVerify(os.Args[2:])
 		return
+	case "export":
+		runExport(os.Args[2:])
+		return
+	case "export-chain":
+		runExportChain(os.Args[2:])
+		return
 	case "replay":
 		// fall through to existing replay logic below
 	default:
 		fmt.Fprintf(os.Stderr, "Unknown command: %s\n", os.Args[1])
 		fmt.Fprintln(os.Stderr, "Usage: dcl <command> [arguments]")
-		fmt.Fprintln(os.Stderr, "Commands: replay, verify")
+		fmt.Fprintln(os.Stderr, "Commands: replay, verify, export, export-chain")
 		os.Exit(1)
 	}
 

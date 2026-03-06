@@ -45,7 +45,7 @@ func TestReplayPipelineIntegration(t *testing.T) {
 
 	engine := policy.NewEngine()
 
-	replayer := replay.NewReplayer(store, store, store, engine)
+	replayer := replay.NewReplayer(store, store, store, store, engine)
 
 	bundleBuilder := replay.NewBundleBuilder(
 		store,
@@ -198,7 +198,7 @@ func TestReplayPipelineIntegration(t *testing.T) {
 			t.Fatalf("bundle.EvidenceRecord.EventId = %q, want %q", bundle.EvidenceRecord.EventId, eventID)
 		}
 		if bundle.PolicySnapshot.PolicyVersion != policyVer {
-			t.Fatalf("bundle.PolicySnapshot.PolicyVersion = %q, want %q", bundle.PolicySnapshot.PolicyVersion, policyVer)
+			t.Fatalf("bundle.PolicySnapshot.PolicyVersion = %d, want %d", bundle.PolicySnapshot.PolicyVersion, policyVer)
 		}
 		if bundle.ReplayVerdict.Verdict != "ACCESS_LAWFUL" {
 			t.Fatalf("bundle.ReplayVerdict.Verdict = %q, want ACCESS_LAWFUL", bundle.ReplayVerdict.Verdict)

@@ -62,14 +62,14 @@ type PolicyStore interface {
 	InsertPolicy(ctx context.Context, policy *dclv1.PolicySnapshot) error
 
 	// GetPolicy retrieves a policy snapshot by its version string.
-	GetPolicy(ctx context.Context, policyVersion string) (*dclv1.PolicySnapshot, error)
+	GetPolicy(ctx context.Context, policyVersion uint64) (*dclv1.PolicySnapshot, error)
 
 	// GetLatestPolicy returns the most recently captured policy snapshot.
 	GetLatestPolicy(ctx context.Context) (*dclv1.PolicySnapshot, error)
 
-	// CountPolicies returns the number of policy snapshots in the database.
-	// Used to enforce single-policy constraint until policy version pinning (Week 5).
-	CountPolicies(ctx context.Context) (int, error)
+	// GetPolicyByVersion retrieves a policy snapshot by its numeric version.
+	// Used by the replayer to load the exact policy pinned on an EvidenceRecord.
+	GetPolicyByVersion(ctx context.Context, version uint64) (*dclv1.PolicySnapshot, error)
 }
 
 // EvidenceStore persists and retrieves evidence records linking events
@@ -87,6 +87,10 @@ type EvidenceStore interface {
 	//
 	// Returns nil, -1, nil if the chain is empty (no records for this chain_id).
 	GetChainTip(ctx context.Context, chainID string) (*dclv1.EvidenceRecord, int64, error)
+
+	// GetChainSegment returns evidence records for a chain segment.
+	// Records are ordered by chain_position ASC.
+	GetChainSegment(ctx context.Context, chainID string, from int64, to int64) ([]*dclv1.EvidenceRecord, error)
 }
 
 // VerdictStore persists and retrieves replay verdicts.

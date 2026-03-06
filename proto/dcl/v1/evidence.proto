@@ -44,4 +44,11 @@ message EvidenceRecord {
   // BREAKING CHANGE (Week 3 Day 1):
   // temporal_proof is now part of canonical hash input.
   TemporalProof temporal_proof = 11;
+
+  // pinned_policy_version records the exact policy snapshot version
+  // active when the event was ingested.
+  // Replay MUST load this exact version to guarantee deterministic
+  // forensic reproduction.
+  uint64 pinned_policy_version = 12;
 }
+

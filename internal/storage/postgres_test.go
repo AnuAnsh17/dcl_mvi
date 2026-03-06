@@ -227,7 +227,7 @@ func TestPostgresStore(t *testing.T) {
 		t.Cleanup(func() { truncate(t, db, "policy_snapshots") })
 
 		policy := &dclv1.PolicySnapshot{
-			PolicyVersion:   "DPDP-v2.1",
+			PolicyVersion:   2,
 			PolicyHash:      make([]byte, 32),
 			CapturedAt:      timestamppb.New(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)),
 			RegulatoryBasis: "DPDP_2023",
@@ -247,15 +247,15 @@ func TestPostgresStore(t *testing.T) {
 			t.Fatalf("InsertPolicy failed: %v", err)
 		}
 
-		got, err := store.GetPolicy(ctx, "DPDP-v2.1")
+		got, err := store.GetPolicy(ctx, 2)
 		if err != nil {
 			t.Fatalf("GetPolicy failed: %v", err)
 		}
 		if got == nil {
 			t.Fatal("GetPolicy returned nil")
 		}
-		if got.PolicyVersion != "DPDP-v2.1" {
-			t.Fatalf("PolicyVersion = %q, want DPDP-v2.1", got.PolicyVersion)
+		if got.PolicyVersion != 2 {
+			t.Fatalf("PolicyVersion = %d, want 2", got.PolicyVersion)
 		}
 		if got.RegulatoryBasis != "DPDP_2023" {
 			t.Fatalf("RegulatoryBasis = %q, want DPDP_2023", got.RegulatoryBasis)
@@ -277,8 +277,8 @@ func TestPostgresStore(t *testing.T) {
 		if latest == nil {
 			t.Fatal("GetLatestPolicy returned nil")
 		}
-		if latest.PolicyVersion != "DPDP-v2.1" {
-			t.Fatalf("latest PolicyVersion = %q, want DPDP-v2.1", latest.PolicyVersion)
+		if latest.PolicyVersion != 2 {
+			t.Fatalf("latest PolicyVersion = %d, want 2", latest.PolicyVersion)
 		}
 	})
 
