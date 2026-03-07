@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
+# Self-check: ensure LF line endings (guards against Windows CRLF commits)
+# This line is intentionally a comment — .gitattributes handles the real fix
 set -euo pipefail
 
 # ╔══════════════════════════════════════════════════════╗
 # ║           DCL — Deep Compliance Layer                ║
 # ║     Cryptographic Compliance Demo — v0.6.1-hardened  ║
 # ╚══════════════════════════════════════════════════════╝
+
+CLEANUP_FILES=()
+trap 'rm -f "${CLEANUP_FILES[@]}" dcl_demo_ops.go 2>/dev/null; exit' EXIT INT TERM
 
 if tput colors >/dev/null 2>&1; then
     GREEN=$(tput setaf 2)
@@ -109,7 +114,11 @@ else
         fail "Migrations directory not found."
     fi
 fi
-MIGRATION_COUNT=$(psql "$DCL_POSTGRES_URL" -t -c "SELECT COUNT(*) FROM schema_migrations" 2>/dev/null | tr -d ' ' || echo "Unknown")
+
+MIGRATION_COUNT=$(psql "$DCL_POSTGRES_URL" -t -c \
+    "SELECT COUNT(*) FROM schema_migrations" \
+    2>/dev/null | tr -d ' \n' || \
+    echo "unknown")
 info "Total migrations applied: $MIGRATION_COUNT"
 
 
@@ -256,6 +265,7 @@ func main() {
             os.Exit(1)
         }
         
+        // FinalizeBatch explicitly does not take a context argument in the codebase
         _, err = builder.FinalizeBatch([]*dclv1.EvidenceRecord{record})
         if err != nil {
             fmt.Fprintf(os.Stderr, "FinalizeBatch failed: %v\n", err)
@@ -276,7 +286,12 @@ info "Data fiduciary: FastLoan India Pvt Ltd"
 info "Processing purpose: Credit risk assessment"
 info "Consent basis: Explicit consent (DPDP Section 6)"
 
-EVENT_ID=$(go run dcl_demo_ops.go ingest 2>/dev/null) || fail "Failed to ingest event"
+INGEST_STDERR=$(mktemp)
+CLEANUP_FILES+=("$INGEST_STDERR")
+
+EVENT_ID=$(go run dcl_demo_ops.go ingest 2>"$INGEST_STDERR") || {
+    fail "Failed to ingest event. Error: $(cat "$INGEST_STDERR")"
+}
 
 ok "Event ingested — ID: $EVENT_ID"
 info "SHA-256 hash computed and chained to previous event"
@@ -286,7 +301,12 @@ step "5/8 — Finalizing batch (Merkle anchoring)"
 info "Computing Merkle tree over current batch..."
 info "Generating inclusion proof for event $EVENT_ID..."
 
-FINALIZE_RESULT=$(go run dcl_demo_ops.go finalize "$EVENT_ID" 2>/dev/null) || fail "Failed to finalize batch"
+FINALIZE_STDERR=$(mktemp)
+CLEANUP_FILES+=("$FINALIZE_STDERR")
+
+FINALIZE_RESULT=$(go run dcl_demo_ops.go finalize "$EVENT_ID" 2>"$FINALIZE_STDERR") || {
+    fail "Failed to finalize batch. Error: $(cat "$FINALIZE_STDERR")"
+}
 
 ok "Batch finalized"
 info "Event is now batch-anchored — Invariant 4: Merkle Anchoring ✓"
@@ -294,6 +314,7 @@ info "Event is now batch-anchored — Invariant 4: Merkle Anchoring ✓"
 step "6/8 — Exporting forensic evidence bundle"
 
 BUNDLE_FILE="/tmp/dcl_demo_bundle_${EVENT_ID}.json"
+CLEANUP_FILES+=("$BUNDLE_FILE")
 
 ./dcl export "$EVENT_ID" > "$BUNDLE_FILE" || fail "Failed to export bundle"
 
@@ -343,6 +364,7 @@ info "Attempting to tamper with the exported bundle..."
 info "Modifying verdict from COMPLIANT to NON_COMPLIANT..."
 
 TAMPERED_FILE="/tmp/dcl_demo_tampered_${EVENT_ID}.json"
+CLEANUP_FILES+=("$TAMPERED_FILE")
 
 python3 -c "
 import json
@@ -387,7 +409,3 @@ echo ""
 echo "  Contact: anurag@alyuca.in | alyuca.in"
 echo ""
 echo "══════════════════════════════════════════════════════"
-
-# Cleanup
-rm -f "$TAMPERED_FILE"
-rm -f "dcl_demo_ops.go"
