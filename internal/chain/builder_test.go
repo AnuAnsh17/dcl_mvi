@@ -86,6 +86,10 @@ func (m *mockEvidenceStore) GetChainSegment(_ context.Context, chainID string, f
 	return nil, nil
 }
 
+func (m *mockEvidenceStore) UpdateEvidenceFinalization(ctx context.Context, eventID string, root []byte, proof [][]byte) error {
+	return nil
+}
+
 // ---------------------------------------------------------------------------
 // Helper: build a minimal test event.
 // ---------------------------------------------------------------------------

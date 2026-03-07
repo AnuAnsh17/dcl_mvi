@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/AnuAnsh17/dcl/internal/storage"
+	dclv1 "github.com/AnuAnsh17/dcl/proto/dcl/v1"
 )
 
 // runExport implements `dcl export <event_id>`.
@@ -75,7 +76,7 @@ func runExport(args []string) {
 	}
 
 	// Fetch consent (may be nil).
-	var consentJSON []byte
+	var consent *dclv1.ConsentRecord
 	if event.ConsentId != "" {
 		consent, err := store.GetConsent(ctx, event.ConsentId)
 		if err != nil {
@@ -83,11 +84,7 @@ func runExport(args []string) {
 			os.Exit(1)
 		}
 		if consent != nil {
-			consentJSON, err = protojson.MarshalOptions{Indent: "  "}.Marshal(consent)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "error: failed to marshal consent: %v\n", err)
-				os.Exit(1)
-			}
+			// Do not marshal separately, keep as proto struct
 		}
 	}
 
@@ -110,43 +107,28 @@ func runExport(args []string) {
 		log.Fatalf("export failed: policy snapshot missing for event %s", eventID)
 	}
 
-	// Marshal components.
-	opts := protojson.MarshalOptions{Indent: "  "}
-
-	eventJSON, err := opts.Marshal(event)
+	// Fetch verdict.
+	verdict, err := store.GetVerdict(ctx, eventID)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: failed to marshal event: %v\n", err)
+		fmt.Fprintf(os.Stderr, "error: failed to fetch verdict: %v\n", err)
 		os.Exit(1)
 	}
+	if verdict == nil {
+		fmt.Fprintln(os.Stderr, "warning: no verdict found for event; bundle exported without ReplayVerdict")
+	}
 
-	evidenceJSON, err := opts.Marshal(evidence)
+	bundle := &dclv1.EvidenceBundle{
+		Event:          event,
+		ConsentRecord:  consent,
+		EvidenceRecord: evidence,
+		PolicySnapshot: policy,
+		ReplayVerdict:  verdict,
+	}
+
+	out, err := protojson.MarshalOptions{Indent: "  "}.Marshal(bundle)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: failed to marshal evidence: %v\n", err)
-		os.Exit(1)
+		log.Fatalf("failed to marshal bundle: %v", err)
 	}
 
-	var policyJSON []byte
-	if policy != nil {
-		policyJSON, err = opts.Marshal(policy)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: failed to marshal policy: %v\n", err)
-			os.Exit(1)
-		}
-	}
-
-	// Output structured JSON bundle.
-	fmt.Println("{")
-	fmt.Printf("  \"event\": %s,\n", eventJSON)
-	if consentJSON != nil {
-		fmt.Printf("  \"consent\": %s,\n", consentJSON)
-	} else {
-		fmt.Println("  \"consent\": null,")
-	}
-	fmt.Printf("  \"evidence_record\": %s,\n", evidenceJSON)
-	if policyJSON != nil {
-		fmt.Printf("  \"policy_snapshot\": %s\n", policyJSON)
-	} else {
-		fmt.Println("  \"policy_snapshot\": null")
-	}
-	fmt.Println("}")
+	fmt.Println(string(out))
 }

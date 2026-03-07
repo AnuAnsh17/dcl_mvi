@@ -31,6 +31,10 @@ func (m *mockPinnedEvidenceStore) GetChainSegment(ctx context.Context, chainID s
 	return nil, nil
 }
 
+func (m *mockPinnedEvidenceStore) UpdateEvidenceFinalization(ctx context.Context, eventID string, root []byte, proof [][]byte) error {
+	return nil
+}
+
 // ---------------------------------------------------------------------------
 // Mock: policy store that tracks which version was requested.
 // ---------------------------------------------------------------------------

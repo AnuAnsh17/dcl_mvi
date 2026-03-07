@@ -1,0 +1,44 @@
+go : # github.com/AnuAn
+sh17/dcl/cmd/replay-eng
+ine
+At line:1 char:1
++ go build ./... 2>&1 
+| Out-File -Encoding 
+ASCII build_output.txt
++ ~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo     
+         : NotSpecifi  
+  ed: (# github.com/   
+ An...d/replay-engi    
+ne:String) [], Rem    
+oteException
+    + FullyQualifiedEr 
+   rorId : NativeComm  
+  andError
+ 
+cmd\replay-engine\main.
+go:98:54: cannot use 
+store (variable of 
+type *storage.PostgresS
+tore) as 
+storage.EvidenceStore 
+value in argument to 
+replay.NewReplayer: 
+*storage.PostgresStore 
+does not implement 
+storage.EvidenceStore 
+(missing method UpdateE
+videnceFinalization)
+cmd\replay-engine\main.
+go:100:57: cannot use 
+store (variable of 
+type *storage.PostgresS
+tore) as 
+storage.EvidenceStore 
+value in argument to re
+play.NewBundleBuilder: 
+*storage.PostgresStore 
+does not implement 
+storage.EvidenceStore 
+(missing method UpdateE
+videnceFinalization)

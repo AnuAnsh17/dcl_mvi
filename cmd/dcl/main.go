@@ -18,7 +18,7 @@ import (
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "Usage: dcl <command> [arguments]")
-		fmt.Fprintln(os.Stderr, "Commands: replay, verify")
+		fmt.Fprintln(os.Stderr, "Commands: replay, verify, export, export-chain")
 		os.Exit(1)
 	}
 

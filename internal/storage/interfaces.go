@@ -91,6 +91,11 @@ type EvidenceStore interface {
 	// GetChainSegment returns evidence records for a chain segment.
 	// Records are ordered by chain_position ASC.
 	GetChainSegment(ctx context.Context, chainID string, from int64, to int64) ([]*dclv1.EvidenceRecord, error)
+
+	// UpdateEvidenceFinalization updates the merkle_root and
+	// merkle_inclusion_proof for an existing evidence record.
+	// Used by the builder after tree construction.
+	UpdateEvidenceFinalization(ctx context.Context, eventID string, root []byte, proof [][]byte) error
 }
 
 // VerdictStore persists and retrieves replay verdicts.

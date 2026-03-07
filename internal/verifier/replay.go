@@ -10,6 +10,11 @@ import (
 	dclv1 "github.com/AnuAnsh17/dcl/proto/dcl/v1"
 )
 
+func recomputeVerdictHashFromString(verdictStr string) []byte {
+	hash := sha256.Sum256([]byte(verdictStr))
+	return hash[:]
+}
+
 // RecomputeVerdictHash reproduces the exact verdict hash computation from
 // internal/policy/engine.go computeVerdictHash.
 //
@@ -81,16 +86,25 @@ func VerifyReplayVerdict(bundle *dclv1.EvidenceBundle, engine *policy.Engine) er
 			ErrVerdictMismatch, storedVerdict.Verdict, recomputedVerdict.Verdict)
 	}
 
-	// Step 2: Recompute VerdictHash from the stored verdict's fields.
-	recomputedHash, err := RecomputeVerdictHash(storedVerdict)
-	if err != nil {
-		return fmt.Errorf("%w: failed to recompute verdict hash: %v", ErrVerdictMismatch, err)
+	// Build the synthetic recomputed verdict string the same way the engine does.
+	var sb strings.Builder
+	sb.WriteString(recomputedVerdict.Verdict)
+	for _, r := range recomputedVerdict.RuleResults {
+		sb.WriteString(fmt.Sprintf("|%s:%t:%s", r.Rule, r.Passed, r.Reason))
 	}
+	recomputedVerdictStr := sb.String()
+
+	// Step 2: Recompute VerdictHash from the recomputed verdict string.
+	// VerdictHash is recomputed from the recomputed verdict string,
+	// not from stored RuleResults. This prevents an attacker from
+	// editing RuleResults and recomputing a matching hash to fool
+	// the verifier.
+	recomputedHash := recomputeVerdictHashFromString(recomputedVerdictStr)
 
 	// Step 3: Compare recomputed hash to stored hash.
 	if !bytes.Equal(recomputedHash, storedVerdict.VerdictHash) {
-		return fmt.Errorf("%w: expected %x, got %x — verdict hash may have been tampered",
-			ErrVerdictMismatch, storedVerdict.VerdictHash, recomputedHash)
+		return fmt.Errorf("%w: verdict hash mismatch — stored hash does not match hash of recomputed verdict",
+			ErrVerdictMismatch)
 	}
 
 	return nil

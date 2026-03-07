@@ -104,6 +104,10 @@ func (m *mockReplayerEvidenceStore) GetChainSegment(ctx context.Context, chainID
 	return nil, nil
 }
 
+func (m *mockReplayerEvidenceStore) UpdateEvidenceFinalization(ctx context.Context, eventID string, root []byte, proof [][]byte) error {
+	return nil
+}
+
 func TestReplay(t *testing.T) {
 	t.Run("ACCESS_LAWFUL", func(t *testing.T) {
 		event := buildValidEvent()

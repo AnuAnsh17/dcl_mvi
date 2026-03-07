@@ -31,6 +31,10 @@ import (
 
 // Tree is a binary Merkle tree built from a set of leaf hashes.
 // All levels are stored internally for proof generation.
+//
+// NOTE: This implementation uses standard RFC 6962 semantics but
+// INJECTS chain_position into the hashing algorithm. It is NOT
+// strictly compatible with standard RFC 6962 verifiers.
 type Tree struct {
 	// levels[0] = leaves, levels[len-1] = [root]
 	levels [][][]byte

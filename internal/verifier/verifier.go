@@ -25,10 +25,11 @@ func NewVerifier() *Verifier {
 // VerifyBundle performs full forensic verification of an EvidenceBundle.
 //
 // Verification order (DO NOT REORDER):
-//  1. Event hash verification
-//  2. Chain position validation
-//  3. Merkle inclusion verification
-//  4. Replay verdict verification
+//  1. Temporal proof verification
+//  2. Event hash verification
+//  3. Chain position validation
+//  4. Merkle inclusion verification
+//  5. Replay verdict verification
 //
 // Each step must pass before the next is attempted. If any step fails,
 // the returned error wraps the appropriate sentinel error for programmatic
@@ -39,9 +40,14 @@ func (v *Verifier) VerifyBundle(bundle *dclv1.EvidenceBundle) error {
 		return err
 	}
 
+	// Step 1: Temporal proof verification.
+	if err := VerifyTemporalProof(bundle); err != nil {
+		return err
+	}
+
 	record := bundle.EvidenceRecord
 
-	// Step 1: Event hash verification.
+	// Step 2: Event hash verification.
 	// Recompute the hash from the event, temporal proof, chain position,
 	// and previous hash. Compare to the stored EventHash.
 	recomputedHash, err := RecomputeEventHash(
@@ -58,32 +64,35 @@ func (v *Verifier) VerifyBundle(bundle *dclv1.EvidenceBundle) error {
 			ErrEventHashMismatch, record.EventHash, recomputedHash)
 	}
 
-	// Step 2: Chain position validation.
+	// Step 3: Chain position validation.
 	if err := VerifyChainPosition(record); err != nil {
 		return err
 	}
 
-	// Step 3: Merkle inclusion verification.
+	// Step 4: Merkle inclusion verification.
+	// A bundle without Merkle anchoring is not a complete forensic bundle.
+	// Missing MerkleRoot means the batch was never finalized or the record
+	// was exported before FinalizeBatch completed. Reject explicitly.
+	if len(bundle.EvidenceRecord.MerkleRoot) == 0 {
+		return fmt.Errorf("%w: merkle root is missing — bundle is not batch-anchored",
+			ErrMerkleProofInvalid)
+	}
+	if len(bundle.EvidenceRecord.MerkleInclusionProof) == 0 {
+		return fmt.Errorf("%w: merkle inclusion proof is missing",
+			ErrMerkleProofInvalid)
+	}
+
 	// For single-bundle verification, we use leaf index 0.
 	// The bundle's Merkle proof was generated for the record's position within
 	// its batch. Without knowing the batch composition, we verify using index 0
 	// only when the bundle contains a single record.
 	//
-	// When MerkleRoot and MerkleInclusionProof are present, verify them.
-	// Records with nil MerkleRoot (not yet finalized) skip this check.
-	if len(record.MerkleRoot) > 0 {
-		// For a standalone bundle, the leaf index within the batch is not
-		// stored on the record. However, the proof was constructed using
-		// the record's position in the FinalizeBatch call.
-		// We perform verification using index 0 as a default for single-leaf
-		// batches or when the batch index is not available.
-		// For multi-record batches, callers should use VerifyMerkleInclusion directly.
-		if err := VerifyMerkleInclusion(record, 0); err != nil {
-			return err
-		}
+	// For multi-record batches, callers should use VerifyMerkleInclusion directly.
+	if err := VerifyMerkleInclusion(record, 0); err != nil {
+		return err
 	}
 
-	// Step 4: Replay verdict verification.
+	// Step 5: Replay verdict verification.
 	if err := VerifyReplayVerdict(bundle, v.engine); err != nil {
 		return err
 	}

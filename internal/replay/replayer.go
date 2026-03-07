@@ -97,7 +97,16 @@ func (r *Replayer) ReplayEvent(
 	if evidenceRecord != nil && evidenceRecord.PinnedPolicyVersion > 0 {
 		policySnapshot, err = r.policies.GetPolicyByVersion(ctx, evidenceRecord.PinnedPolicyVersion)
 		if err != nil {
-			return nil, fmt.Errorf("Replayer.ReplayEvent: %w", err)
+			return nil, fmt.Errorf("Replayer.ReplayEvent: "+
+				"failed to fetch pinned policy version %d: %w",
+				evidenceRecord.PinnedPolicyVersion, err)
+		}
+		if policySnapshot == nil {
+			return nil, fmt.Errorf("Replayer.ReplayEvent: "+
+				"pinned policy version %d not found in storage — "+
+				"this is an integrity failure, not an evidence gap; "+
+				"the policy that produced the original verdict is missing",
+				evidenceRecord.PinnedPolicyVersion)
 		}
 	} else {
 		// Fallback for legacy records (pre-Week-6): use latest policy.

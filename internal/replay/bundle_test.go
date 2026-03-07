@@ -92,8 +92,13 @@ func (m *mockBundleEvidenceStore) GetChainSegment(ctx context.Context, chainID s
 	return nil, nil
 }
 
+func (m *mockBundleEvidenceStore) UpdateEvidenceFinalization(ctx context.Context, eventID string, root []byte, proof [][]byte) error {
+	return nil
+}
+
 type mockBundlePolicyStore struct {
-	getLatestPolicyFn func(ctx context.Context) (*dclv1.PolicySnapshot, error)
+	getLatestPolicyFn    func(ctx context.Context) (*dclv1.PolicySnapshot, error)
+	getPolicyByVersionFn func(ctx context.Context, version uint64) (*dclv1.PolicySnapshot, error)
 }
 
 func (m *mockBundlePolicyStore) InsertPolicy(ctx context.Context, policy *dclv1.PolicySnapshot) error {
@@ -120,6 +125,9 @@ func (m *mockBundlePolicyStore) CountPolicies(ctx context.Context) (int, error) 
 }
 
 func (m *mockBundlePolicyStore) GetPolicyByVersion(ctx context.Context, version uint64) (*dclv1.PolicySnapshot, error) {
+	if m.getPolicyByVersionFn != nil {
+		return m.getPolicyByVersionFn(ctx, version)
+	}
 	if m.getLatestPolicyFn != nil {
 		return m.getLatestPolicyFn(ctx)
 	}
@@ -446,6 +454,64 @@ func TestBundleBuilderBuildEvidenceBundle(t *testing.T) {
 			if !proto.Equal(bundle0.ReplayVerdict, bundleN.ReplayVerdict) {
 				t.Fatalf("ReplayVerdict mismatch at iteration %d", i)
 			}
+		}
+	})
+
+	t.Run("uses pinned policy version", func(t *testing.T) {
+		event := buildBundleEvent()
+		consent := buildBundleConsent()
+		evidence := buildBundleEvidence()
+		evidence.PinnedPolicyVersion = 42
+
+		policyV42 := buildBundlePolicy()
+		policyV42.PolicyVersion = 42
+
+		policyV99 := buildBundlePolicy()
+		policyV99.PolicyVersion = 99
+
+		verdict := buildBundleVerdict()
+		at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+		builder := NewBundleBuilder(
+			&mockBundleEventStore{
+				getEventFn: func(ctx context.Context, eventID string) (*dclv1.Event, error) {
+					return event, nil
+				},
+			},
+			&mockBundleConsentStore{
+				getActiveConsentForSubjectFn: func(ctx context.Context, subjectID string, at time.Time) (*dclv1.ConsentRecord, error) {
+					return consent, nil
+				},
+			},
+			&mockBundleEvidenceStore{
+				getEvidenceFn: func(ctx context.Context, eventID string) (*dclv1.EvidenceRecord, error) {
+					return evidence, nil
+				},
+			},
+			&mockBundlePolicyStore{
+				getLatestPolicyFn: func(ctx context.Context) (*dclv1.PolicySnapshot, error) {
+					return policyV99, nil
+				},
+				getPolicyByVersionFn: func(ctx context.Context, version uint64) (*dclv1.PolicySnapshot, error) {
+					if version == 42 {
+						return policyV42, nil
+					}
+					return nil, nil // Should not be reached
+				},
+			},
+			&mockBundleReplayer{
+				replayEventFn: func(ctx context.Context, eventID string, at time.Time) (*dclv1.ReplayVerdict, error) {
+					return verdict, nil
+				},
+			},
+		)
+
+		bundle, err := builder.BuildEvidenceBundle(context.Background(), event.EventId, at)
+		if err != nil {
+			t.Fatalf("BuildEvidenceBundle failed: %v", err)
+		}
+		if bundle.PolicySnapshot.PolicyVersion != 42 {
+			t.Fatalf("expected policy version 42, got %d", bundle.PolicySnapshot.PolicyVersion)
 		}
 	})
 }

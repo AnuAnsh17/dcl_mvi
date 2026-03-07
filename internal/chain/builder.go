@@ -219,6 +219,10 @@ func (b *Builder) FinalizeBatch(
 		}
 		r.MerkleInclusionProof = proof
 		r.MerkleRoot = root
+
+		if err := b.evidence.UpdateEvidenceFinalization(context.Background(), r.EventId, root, proof); err != nil {
+			return nil, fmt.Errorf("Builder.FinalizeBatch: failed to persist merkle fields for %s: %w", r.EventId, err)
+		}
 	}
 
 	return tree, nil

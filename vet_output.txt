@@ -1,0 +1,32 @@
+go : # github.com/AnuAn
+sh17/dcl/internal/chain
+At line:1 char:1
++ go vet ./... 2>&1 | 
+Out-File -Encoding 
+ASCII vet_output.txt
++ ~~~~~~~~~~~~~~~~~
+    + CategoryInfo     
+         : NotSpecifi  
+  ed: (# github.com/   
+ An.../internal/cha    
+in:String) [], Rem    
+oteException
+    + FullyQualifiedEr 
+   rorId : NativeComm  
+  andError
+ 
+# [github.com/AnuAnsh17
+/dcl/internal/chain]
+vet.exe: internal\chain
+\builder_test.go:129:45
+: cannot use mock 
+(variable of type 
+*mockEvidenceStore) as 
+storage.EvidenceStore 
+value in argument to 
+NewBuilder: 
+*mockEvidenceStore 
+does not implement 
+storage.EvidenceStore 
+(missing method UpdateE
+videnceFinalization)

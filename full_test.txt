@@ -1,0 +1,9 @@
+ok  	github.com/AnuAnsh17/dcl/internal/chain	(cached)
+?   	github.com/AnuAnsh17/dcl/internal/evidence	[no test files]
+ok  	github.com/AnuAnsh17/dcl/internal/hasher	0.685s
+ok  	github.com/AnuAnsh17/dcl/internal/merkle	0.570s
+ok  	github.com/AnuAnsh17/dcl/internal/policy	0.662s
+ok  	github.com/AnuAnsh17/dcl/internal/replay	0.572s
+?   	github.com/AnuAnsh17/dcl/internal/storage	[no test files]
+ok  	github.com/AnuAnsh17/dcl/internal/temporal	0.450s
+ok  	github.com/AnuAnsh17/dcl/internal/verifier	0.661s

@@ -109,12 +109,29 @@ func (b *BundleBuilder) BuildEvidenceBundle(
 		return nil, fmt.Errorf("BundleBuilder.BuildEvidenceBundle: evidence record not found for event: %s", eventID)
 	}
 
-	policySnapshot, err := b.policies.GetLatestPolicy(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("BundleBuilder.BuildEvidenceBundle: %w", err)
+	// Policy version pinning: load the exact policy snapshot used at ingestion
+	// time. The bundle must contain the same policy that produced the verdict.
+	// Fallback to GetLatestPolicy only for pre-Week-6 records without pinning.
+	var policySnapshot *dclv1.PolicySnapshot
+	if record != nil && record.PinnedPolicyVersion > 0 {
+		policySnapshot, err = b.policies.GetPolicyByVersion(ctx, record.PinnedPolicyVersion)
+		if err != nil {
+			return nil, fmt.Errorf("BundleBuilder.BuildEvidenceBundle: "+
+				"failed to fetch pinned policy version %d: %w",
+				record.PinnedPolicyVersion, err)
+		}
+		if policySnapshot == nil {
+			return nil, fmt.Errorf("BundleBuilder.BuildEvidenceBundle: "+
+				"pinned policy version %d not found — bundle cannot be assembled",
+				record.PinnedPolicyVersion)
+		}
+	} else {
+		policySnapshot, err = b.policies.GetLatestPolicy(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("BundleBuilder.BuildEvidenceBundle: "+
+				"failed to fetch latest policy: %w", err)
+		}
 	}
-	// Week 5 hardening: fetch policy snapshot by version stored on EvidenceRecord.
-	// For MVI: use latest policy snapshot.
 
 	verdict, err := b.replayer.ReplayEvent(ctx, eventID, at)
 	if err != nil {

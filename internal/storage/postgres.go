@@ -282,9 +282,11 @@ func (s *PostgresStore) GetPolicy(ctx context.Context, policyVersion uint64) (*d
 // Uses the same reconstruction logic as GetPolicy:
 // row scalars are authoritative, JSONB provides nested repeated fields.
 func (s *PostgresStore) GetLatestPolicy(ctx context.Context) (*dclv1.PolicySnapshot, error) {
+	// Secondary sort on policy_version ensures deterministic selection
+	// when two snapshots share the same captured_at timestamp.
 	row := s.db.QueryRowContext(ctx,
 		`SELECT policy_version, policy_hash, captured_at, regulatory_basis, snapshot_data
-		FROM policy_snapshots ORDER BY captured_at DESC LIMIT 1`)
+		FROM policy_snapshots ORDER BY captured_at DESC, policy_version DESC LIMIT 1`)
 	return s.scanPolicy(row)
 }
 
@@ -367,6 +369,15 @@ func (s *PostgresStore) InsertEvidence(ctx context.Context, evidence *dclv1.Evid
 		pinnedPolicyVersion = &v
 	}
 
+	// Convert timestamppb to sql.NullTime
+	var wormLock sql.NullTime
+	if evidence.WormLockUntil != nil && evidence.WormLockUntil.IsValid() {
+		wormLock = sql.NullTime{
+			Time:  evidence.WormLockUntil.AsTime(),
+			Valid: true,
+		}
+	}
+
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO evidence_records (
 			event_id, event_hash, previous_hash, chain_id, chain_position,
@@ -381,7 +392,7 @@ func (s *PostgresStore) InsertEvidence(ctx context.Context, evidence *dclv1.Evid
 		evidence.MerkleRoot,
 		pq.Array(proofBytes),
 		evidence.StorageLocation,
-		evidence.WormLockUntil.AsTime(),
+		wormLock,
 		temporalProofJSON,
 		pinnedPolicyVersion,
 	)
@@ -512,9 +523,33 @@ func (s *PostgresStore) GetPolicyByVersion(ctx context.Context, version uint64) 
 	return s.scanPolicy(row)
 }
 
+// UpdateEvidenceFinalization updates the merkle_root and merkle_inclusion_proof
+// for an existing evidence record.
+func (s *PostgresStore) UpdateEvidenceFinalization(ctx context.Context, eventID string, root []byte, proof [][]byte) error {
+	// Convert merkle_inclusion_proof from [][]byte to a format pq.Array can handle.
+	proofBytes := make([][]byte, len(proof))
+	copy(proofBytes, proof)
+
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE evidence_records
+		SET merkle_root = $1, merkle_inclusion_proof = $2
+		WHERE event_id = $3`,
+		root, pq.Array(proofBytes), eventID)
+	if err != nil {
+		return fmt.Errorf("PostgresStore.UpdateEvidenceFinalization: %w", err)
+	}
+	return nil
+}
+
 // GetChainSegment returns evidence records for a chain segment.
 // Records are ordered by chain_position ASC.
 func (s *PostgresStore) GetChainSegment(ctx context.Context, chainID string, from int64, to int64) ([]*dclv1.EvidenceRecord, error) {
+	if to < from {
+		return nil, fmt.Errorf(
+			"postgres.GetChainSegment: invalid range: from %d > to %d",
+			from, to)
+	}
+
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT event_id, event_hash, previous_hash, chain_id, chain_position,
 			merkle_root, merkle_inclusion_proof, storage_location, worm_lock_until, stored_at,

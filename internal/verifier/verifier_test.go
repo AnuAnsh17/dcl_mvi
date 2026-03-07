@@ -13,6 +13,7 @@ import (
 
 	"github.com/AnuAnsh17/dcl/internal/merkle"
 	"github.com/AnuAnsh17/dcl/internal/policy"
+	"github.com/AnuAnsh17/dcl/internal/temporal"
 	dclv1 "github.com/AnuAnsh17/dcl/proto/dcl/v1"
 )
 
@@ -72,14 +73,14 @@ func buildTestPolicy() *dclv1.PolicySnapshot {
 	}
 }
 
-// buildTestTemporalProof creates a valid temporal proof.
-func buildTestTemporalProof() *dclv1.TemporalProof {
-	return &dclv1.TemporalProof{
-		AuthorityId:      "roughtime.cloudflare.com",
-		NotarizationTime: timestamppb.New(fixedTime),
-		Nonce:            []byte("test-nonce-deterministic"),
-		ProofBytes:       []byte("test-proof-bytes-deterministic"),
-	}
+// buildTestTemporalProof creates a mathematically valid temporal proof.
+func buildTestTemporalProof(event *dclv1.Event) *dclv1.TemporalProof {
+	opts := proto.MarshalOptions{Deterministic: true, AllowPartial: false}
+	eventBytes, _ := opts.Marshal(event)
+
+	client := temporal.NewRoughtimeClient()
+	proof, _ := client.FetchProof(eventBytes)
+	return proof
 }
 
 // computeTestEventHash computes a valid event hash using the exact ingestion formula.
@@ -112,7 +113,7 @@ func buildValidBundle() *dclv1.EvidenceBundle {
 	event := buildTestEvent()
 	consent := buildTestConsent()
 	policySnap := buildTestPolicy()
-	proof := buildTestTemporalProof()
+	proof := buildTestTemporalProof(event)
 
 	prevHash := make([]byte, sha256.Size) // position 0 → zero hash
 	eventHash := computeTestEventHash(event, proof, 0, prevHash)
@@ -167,12 +168,40 @@ func TestVerifyBundle_NilBundle(t *testing.T) {
 	}
 }
 
+func TestVerifyBundle_FakeTemporalProof(t *testing.T) {
+	v := NewVerifier()
+	bundle := buildValidBundle()
+
+	// Replace bundle.EvidenceRecord.TemporalProof with a fake proof:
+	bundle.EvidenceRecord.TemporalProof = &dclv1.TemporalProof{
+		AuthorityId:             "fake-authority",
+		AuthorityPublicKey:      []byte("fake-key-32-bytes-padded-padding"),
+		AuthorityKeyFingerprint: "fake-fingerprint",
+		ProtocolVersion:         "roughtime-v1",
+		ProofBytes:              make([]byte, 104),
+		Nonce:                   make([]byte, 32),
+		NotarizationTime:        timestamppb.Now(),
+	}
+
+	err := v.VerifyBundle(bundle)
+	if err == nil {
+		t.Fatal("expected error for fake temporal proof, got nil")
+	}
+	if !errors.Is(err, ErrBundleInvalid) {
+		t.Fatalf("expected ErrBundleInvalid, got: %v", err)
+	}
+}
+
 func TestVerifyBundle_TamperedEvent(t *testing.T) {
 	v := NewVerifier()
 	bundle := buildValidBundle()
 
 	// Tamper with the event's subject ID.
 	bundle.Event.SubjectId = "tampered-subject"
+
+	// Regenerate temporal proof so it passes temporal validation,
+	// allowing the test to reach the event hash mismatch assertion.
+	bundle.EvidenceRecord.TemporalProof = buildTestTemporalProof(bundle.Event)
 
 	err := v.VerifyBundle(bundle)
 	if err == nil {
@@ -241,6 +270,22 @@ func TestVerifyBundle_InvalidMerkleProof(t *testing.T) {
 	}
 }
 
+func TestVerifyBundle_MissingMerkleRoot(t *testing.T) {
+	v := NewVerifier()
+	bundle := buildValidBundle()
+
+	bundle.EvidenceRecord.MerkleRoot = nil
+	bundle.EvidenceRecord.MerkleInclusionProof = nil
+
+	err := v.VerifyBundle(bundle)
+	if err == nil {
+		t.Fatal("expected error for missing merkle root, got nil")
+	}
+	if !errors.Is(err, ErrMerkleProofInvalid) {
+		t.Fatalf("expected ErrMerkleProofInvalid, got: %v", err)
+	}
+}
+
 func TestVerifyBundle_TamperedVerdict(t *testing.T) {
 	v := NewVerifier()
 	bundle := buildValidBundle()
@@ -257,15 +302,37 @@ func TestVerifyBundle_TamperedVerdict(t *testing.T) {
 	}
 }
 
+func TestVerifyBundle_TamperedRuleResultsWithRehash(t *testing.T) {
+	v := NewVerifier()
+	bundle := buildValidBundle()
+
+	// Tamper: bundle.ReplayVerdict.RuleResults[0].Passed = false
+	bundle.ReplayVerdict.RuleResults[0].Passed = false
+
+	// Recompute VerdictHash from the tampered RuleResults
+	tamperedHash, _ := RecomputeVerdictHash(bundle.ReplayVerdict)
+	bundle.ReplayVerdict.VerdictHash = tamperedHash
+
+	err := v.VerifyBundle(bundle)
+	if err == nil {
+		t.Fatal("expected error for tampered rule results, got nil")
+	}
+	if !errors.Is(err, ErrVerdictMismatch) {
+		t.Fatalf("expected ErrVerdictMismatch, got: %v", err)
+	}
+}
+
 func TestVerifyChain_MultipleRecords(t *testing.T) {
-	proof := buildTestTemporalProof()
 	event1 := buildTestEvent()
 	event2 := buildTestEvent()
 	event2.EventId = "evt-test-002"
 
+	proof1 := buildTestTemporalProof(event1)
+	proof2 := buildTestTemporalProof(event2)
+
 	prevHash := make([]byte, sha256.Size)
-	hash1 := computeTestEventHash(event1, proof, 0, prevHash)
-	hash2 := computeTestEventHash(event2, proof, 1, hash1)
+	hash1 := computeTestEventHash(event1, proof1, 0, prevHash)
+	hash2 := computeTestEventHash(event2, proof2, 1, hash1)
 
 	records := []*dclv1.EvidenceRecord{
 		{
@@ -273,12 +340,14 @@ func TestVerifyChain_MultipleRecords(t *testing.T) {
 			EventHash:     hash1,
 			PreviousHash:  prevHash,
 			ChainPosition: 0,
+			TemporalProof: proof1,
 		},
 		{
 			EventId:       "evt-test-002",
 			EventHash:     hash2,
 			PreviousHash:  hash1,
 			ChainPosition: 1,
+			TemporalProof: proof2,
 		},
 	}
 
@@ -329,7 +398,7 @@ func TestVerifyBundle_Determinism(t *testing.T) {
 
 func TestRecomputeEventHash_NilInputs(t *testing.T) {
 	t.Run("nil_event", func(t *testing.T) {
-		_, err := RecomputeEventHash(nil, buildTestTemporalProof(), 0, make([]byte, sha256.Size))
+		_, err := RecomputeEventHash(nil, buildTestTemporalProof(buildTestEvent()), 0, make([]byte, sha256.Size))
 		if err == nil {
 			t.Fatal("expected error for nil event")
 		}
@@ -343,7 +412,7 @@ func TestRecomputeEventHash_NilInputs(t *testing.T) {
 	})
 
 	t.Run("bad_previous_hash_length", func(t *testing.T) {
-		_, err := RecomputeEventHash(buildTestEvent(), buildTestTemporalProof(), 0, []byte{0x01, 0x02})
+		_, err := RecomputeEventHash(buildTestEvent(), buildTestTemporalProof(buildTestEvent()), 0, []byte{0x01, 0x02})
 		if err == nil {
 			t.Fatal("expected error for bad previous hash length")
 		}
