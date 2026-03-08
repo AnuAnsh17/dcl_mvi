@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"log"
+	"time"
 )
 
 type Watcher struct {
@@ -40,10 +41,13 @@ func (w *Watcher) Start(ctx context.Context) {
 }
 
 func (w *Watcher) Emit(event ComplianceEvent) {
-	select {
-	case w.events <- event:
-	default:
-		log.Printf("Watcher events channel full, dropping event %s", event.ID)
+	start := time.Now()
+
+	w.events <- event // blocking send
+
+	delay := time.Since(start)
+	if delay > 5*time.Second {
+		log.Printf("[WATCHER_BACKPRESSURE] delay=%s event=%s", delay, event.ID)
 	}
 }
 

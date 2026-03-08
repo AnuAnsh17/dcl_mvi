@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"log"
 
 	"github.com/AnuAnsh17/dcl/internal/chain"
 )
@@ -35,6 +36,10 @@ func (a *Agent) Start(ctx context.Context) {
 }
 
 func (a *Agent) Emit(event ComplianceEvent) {
+	if err := ValidateEvent(event); err != nil {
+		log.Printf("[AGENT] Validation failed, gracefully rejecting event %s: %v", event.ID, err)
+		return
+	}
 	a.Watcher.Emit(event)
 }
 

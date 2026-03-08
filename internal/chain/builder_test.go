@@ -57,6 +57,28 @@ func newMockEvidenceStore() *mockEvidenceStore {
 	}
 }
 
+func (m *mockEvidenceStore) GetLatestPolicy(ctx context.Context) (*dclv1.PolicySnapshot, error) {
+	return &dclv1.PolicySnapshot{
+		PolicyVersion: 1,
+	}, nil
+}
+
+func (m *mockEvidenceStore) GetPolicy(ctx context.Context, version uint64) (*dclv1.PolicySnapshot, error) {
+	return &dclv1.PolicySnapshot{
+		PolicyVersion: 1,
+	}, nil
+}
+
+func (m *mockEvidenceStore) GetPolicyByVersion(ctx context.Context, version uint64) (*dclv1.PolicySnapshot, error) {
+	return &dclv1.PolicySnapshot{
+		PolicyVersion: 1,
+	}, nil
+}
+
+func (m *mockEvidenceStore) InsertPolicy(ctx context.Context, policy *dclv1.PolicySnapshot) error {
+	return nil
+}
+
 func (m *mockEvidenceStore) InsertEvidence(_ context.Context, evidence *dclv1.EvidenceRecord) error {
 	m.records[evidence.EventId] = evidence
 	m.chains[evidence.ChainId] = append(m.chains[evidence.ChainId], evidence)
