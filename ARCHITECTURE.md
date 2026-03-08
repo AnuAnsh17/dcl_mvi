@@ -195,7 +195,44 @@ Key schemas governing data contracts across external boundaries. (Fields are abb
 - **Wrong policy in bundle →** `PinnedPolicyVersion` enforces lookup rigidity making substitution of adjacent variants trigger hard failure mismatch routines.
 - **Missing pinned policy →** Rather than cascading ambiguously into default configurations generating `INSUFFICIENT_EVIDENCE`, missing pinned layers now trigger loud, hard integrity panics notifying authorities of deep inconsistencies.
 
-## 8. Validation History
+## 8. The Three-Layer Architecture
+
+The system now operates across three distinct operational layers:
+
+### Layer 1 — Cryptographic Core (DCL)
+SHA-256 hash chaining, Merkle anchoring, Roughtime temporal notarization, deterministic replay, and evidence bundle export.
+
+### Layer 2 — Deterministic Rule Engine
+Policy enforcement, chain validation, and verification routines.
+
+### Layer 3 — Agentic Monitoring Interface
+Sits above the cryptographic layers to autonomously ingest and classify operations. It consists of:
+- **Watcher**: Monitors an in-process event stream via a continuous Go channel.
+- **Classifier**: Interfaces with the Gemini API to perform DPDP policy classification.
+- **Handler**: Routes `VIOLATION` or `NEEDS_REVIEW` events down into Layer 1 for cryptographic recording.
+- **Demo mode**: Provides in-memory evidence simulation logging without requiring PostgreSQL.
+
+### Agent Loop
+- **PERCEIVE** → event arrives on channel
+- **REASON** → Gemini classifies against DPDP Act 2023
+- **ACT** → VIOLATION triggers `AppendEvent` in DCL core
+- **REPEAT** → continuous, no human in the loop
+
+### Demo Command
+To observe the agent classifying FastLoan India events in real-time without database dependencies, run:
+```bash
+go run ./cmd/dcl agent --sandbox --demo --gemini-key=YOUR_API_KEY
+```
+
+### Classification Verdicts
+- **COMPLIANT** — logged only, no DCL recording
+- **VIOLATION** — DCL `AppendEvent` triggered, evidence generated
+- **NEEDS_REVIEW** — DCL `AppendEvent` triggered, flagged for human review
+
+### DPDP Context
+The agent classifies events against India's Digital Personal Data Protection Act 2023. Violations trigger cryptographic evidence generation automatically.
+
+## 9. Validation History
 
 **v0.6-mvi**: Initial MVI complete. Achieved 119 tests across the repository passing simultaneously, race detector stability achieved, accompanied by flawless 10,000-iteration determinism suite metrics.
 
@@ -207,7 +244,7 @@ The repository was challenged across multiple LLM evaluations simulating aggress
 
 Altogether, 12 granular optimization issues were identified and surgically corrected. Tagged as successful `v0.6.1-hardened`.
 
-## 9. Roadmap
+## 10. Roadmap
 
 | Item | Status |
 |---|---|

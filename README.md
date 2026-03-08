@@ -24,6 +24,11 @@ DCL is cryptographic compliance evidence infrastructure that provides organizati
 
 ## Architecture Overview
 
+The system operates across three core layers:
+1. **Layer 1 — Cryptographic Core (DCL):** SHA-256 hash chaining, Merkle anchoring, Roughtime temporal notarization, deterministic replay, and evidence bundle export.
+2. **Layer 2 — Deterministic Rule Engine:** Policy enforcement, chain validation, and verification operations.
+3. **Layer 3 — Agentic Monitoring Interface:** A continuous watcher and LLM classifier (Gemini API) that perceives incoming events, reasons against DPDP Act 2023, and acts by triggering Layer 1 cryptographic recording exclusively upon detecting violations or review states.
+
 Event ingestion triggers hash chaining to the preceding event, securing sequential integrity and building an append-only chronological record. These sequenced events undergo Merkle batch finalization, generating independent inclusion proofs and secure root anchoring. Simultaneously, temporal proof notarization binds each record to a verifiable time threshold. During disputes, the deterministic policy verdict system validates decisions, leading to a secure forensic export that enables completely independent verification. See `ARCHITECTURE.md` for the complete technical specification.
 
 ## Quick Start
@@ -54,6 +59,12 @@ go test ./internal/verifier/... -count=1000  # determinism suite
 ```
 
 ## CLI Usage
+
+### Run the Agentic Compliance Monitor
+Run the DPDP live classification agent using the pre-built `FastLoan India` payload simulation. The `--demo` flag safely bypasses any PostgreSQL requirements, functioning purely in memory:
+```bash
+go run ./cmd/dcl agent --sandbox --demo --gemini-key=YOUR_API_KEY
+```
 
 ### Replay an event
 ```bash
